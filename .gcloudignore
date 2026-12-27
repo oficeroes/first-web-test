@@ -1,0 +1,8 @@
+.git/
+.gitignore
+.agents/
+README.md
+data/visits.json
+.env
+.env.*
+*.log

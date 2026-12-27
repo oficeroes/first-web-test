@@ -1,0 +1,15 @@
+{
+  "name": "first-web-test",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A zero-dependency full-stack visitor log & guestbook test app ready for local Node.js, GitHub sync, and Google Cloud Run (Antigravity Apps).",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  }
+}
