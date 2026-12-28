@@ -1,4 +1,8 @@
-import { readFile, writeFile, createFile, getNode, listDir, VFS_EVENTS } from './vfs.js';
+import { readFile, writeFile, createFile, getNode, listDir, deleteNode, VFS_EVENTS } from './vfs.js';
+
+function isTextFilePath(pathOrName) {
+  return String(pathOrName || '').toLowerCase().endsWith('.txt');
+}
 
 const LINE_HEIGHT_PX = 22;
 const EDITOR_PAD_TOP_PX = 12;
@@ -118,6 +122,7 @@ function isHexDigit(ch) {
 function makeIcons(uid) {
   return {
     python: `<svg class="pyide-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="${uid}-pb" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#387EB8"/><stop offset="100%" stop-color="#366994"/></linearGradient><linearGradient id="${uid}-py" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#FFE052"/><stop offset="100%" stop-color="#FFC331"/></linearGradient></defs><path fill="url(#${uid}-pb)" d="M11.9 2C7.4 2 7.7 3.9 7.7 3.9V6H12V6.7H6.1C6.1 6.7 3 6.35 3 11.2C3 16.05 5.7 15.85 5.7 15.85H7.3V13.6C7.3 13.6 7.2 10.9 9.95 10.9H14.2C14.2 10.9 16.7 10.94 16.7 8.45V4.45C16.7 4.45 17.08 2 11.9 2ZM9.45 3.45A0.85 0.85 0 1 1 9.45 5.15A0.85 0.85 0 1 1 9.45 3.45Z"/><path fill="url(#${uid}-py)" d="M12.1 22C16.6 22 16.3 20.1 16.3 20.1V18H12V17.3H17.9C17.9 17.3 21 17.65 21 12.8C21 7.95 18.3 8.15 18.3 8.15H16.7V10.4C16.7 10.4 16.8 13.1 14.05 13.1H9.8C9.8 13.1 7.3 13.06 7.3 15.55V19.55C7.3 19.55 6.92 22 12.1 22ZM14.55 20.55A0.85 0.85 0 1 1 14.55 18.85A0.85 0.85 0 1 1 14.55 20.55Z"/></svg>`,
+    txt: `<svg class="pyide-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2" d="M5 2.5H14.5L19 7V20.5C19 21.05 18.55 21.5 18 21.5H5C4.45 21.5 4 21.05 4 20.5V3.5C4 2.95 4.45 2.5 5 2.5Z"/><path fill="#E2E8F0" d="M14.5 2.5V6.2C14.5 6.64 14.86 7 15.3 7H19L14.5 2.5Z"/><line x1="7" y1="10" x2="15.8" y2="10" stroke="#94A3B8" stroke-width="1.4" stroke-linecap="round"/><line x1="7" y1="13" x2="16.5" y2="13" stroke="#94A3B8" stroke-width="1.4" stroke-linecap="round"/><line x1="7" y1="16" x2="12.8" y2="16" stroke="#94A3B8" stroke-width="1.4" stroke-linecap="round"/><rect x="6.5" y="17.8" width="11" height="2.4" rx="0.8" fill="#475569"/><text x="12" y="19.6" text-anchor="middle" fill="#FFFFFF" font-size="2.1" font-family="system-ui, sans-serif" font-weight="700">TXT</text></svg>`,
     sidebar: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.8"/><line x1="5.5" y1="2.5" x2="5.5" y2="13.5"/></svg>`,
     newFile: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 1.8H4A1.5 1.5 0 0 0 2.5 3.3v9.4A1.5 1.5 0 0 0 4 14.2h8a1.5 1.5 0 0 0 1.5-1.5V5.8L9.5 1.8Z"/><path d="M9.5 1.8v4h4"/><path d="M8 7.6v4M6 9.6h4"/></svg>`,
     open: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M1.8 4.2A1.4 1.4 0 0 1 3.2 2.8h2.9l1.3 1.4h5.4a1.4 1.4 0 0 1 1.4 1.4v1.1H3.3L1.8 11.4V4.2Z"/><path d="M3.3 6.7h11.1l-1.4 5.2a1.2 1.2 0 0 1-1.15.9H2.9a1.1 1.1 0 0 1-1.08-1.35L3.3 6.7Z"/></svg>`,
@@ -609,6 +614,10 @@ function dictKeyOf(val, line = 0) {
   throw new PyError('TypeError', `不可哈希的类型: '${pyTypeName(val)}'`, line);
 }
 
+function isPyFile(val) {
+  return Boolean(val && typeof val === 'object' && val.__pyType === 'file');
+}
+
 function pyTypeName(val) {
   if (val === null) return 'NoneType';
   if (typeof val === 'boolean') return 'bool';
@@ -619,6 +628,7 @@ function pyTypeName(val) {
   if (isDict(val)) return 'dict';
   if (isSet(val)) return 'set';
   if (isRange(val)) return 'range';
+  if (isPyFile(val)) return 'TextIOWrapper';
   if (isFunc(val) || isBoundMethod(val)) return 'function';
   if (isClass(val)) return 'type';
   if (isInstance(val)) return val.cls.name;
@@ -650,6 +660,22 @@ function toIterable(val, line = 0) {
   if (isTuple(val)) return val.items;
   if (isDict(val)) return Array.from(val.map.values(), (e) => e.key);
   if (isSet(val)) return Array.from(val.map.values());
+  if (isPyFile(val)) {
+    if (val.closed) throw new PyError('ValueError', 'I/O operation on closed file.', line);
+    if (!val.readable) throw new PyError('UnsupportedOperation', '文件当前模式不支持读取', line);
+    const lines = [];
+    while (val.pos < val.content.length) {
+      const idx = val.content.indexOf('\n', val.pos);
+      if (idx === -1) {
+        lines.push(val.content.slice(val.pos));
+        val.pos = val.content.length;
+      } else {
+        lines.push(val.content.slice(val.pos, idx + 1));
+        val.pos = idx + 1;
+      }
+    }
+    return lines;
+  }
   if (isRange(val)) {
     const out = [];
     const count = rangeLen(val);
@@ -787,6 +813,9 @@ function pyRepr(val) {
   if (isSet(val)) {
     if (val.map.size === 0) return 'set()';
     return `{${Array.from(val.map.values(), pyRepr).join(', ')}}`;
+  }
+  if (isPyFile(val)) {
+    return `<_io.TextIOWrapper name='${val.name}' mode='${val.mode}' encoding='${val.encoding}'>`;
   }
   if (isRange(val)) {
     return val.step === 1
@@ -2112,18 +2141,84 @@ function makeEnv(parent = null, isGlobal = false) {
   };
 }
 
-function runPythonCode(source) {
+function runPythonCode(source, ioContext = null) {
   const startMs = performance.now();
   const MAX_STEPS = 250000;
   const MAX_DEPTH = 120;
   const MAX_OUTPUT = 65536;
   const MAX_MS = 1800;
+  const MAX_FILE_BYTES = 262144;
 
   let steps = 0;
   let callDepth = 0;
   let stdout = '';
   let truncated = false;
   let objIdSeq = 1;
+  const modifiedFiles = [];
+  const cwd = (ioContext && typeof ioContext.cwd === 'string' && ioContext.cwd.startsWith('/'))
+    ? ioContext.cwd
+    : '/文档/Python项目';
+  const vfsApi = ioContext?.vfs || null;
+  const openFiles = [];
+
+  const recordModified = (p) => {
+    if (p && !modifiedFiles.includes(p)) modifiedFiles.push(p);
+  };
+
+  const utf8ByteLen = (text) => {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text).length;
+    return unescape(encodeURIComponent(text)).length;
+  };
+
+  const resolveVfsPath = (rawPath, line = 0) => {
+    if (typeof rawPath !== 'string' || !rawPath.trim()) {
+      throw new PyError('ValueError', '文件路径不能为空', line);
+    }
+    let cleaned = rawPath.trim().replace(/\\/g, '/');
+    if (cleaned.includes('\0')) {
+      throw new PyError('ValueError', '文件路径包含非法空字符', line);
+    }
+    // Strip Windows drive prefix such as C:/ or c:\
+    cleaned = cleaned.replace(/^[a-zA-Z]:(?=\/)/, '');
+    if (/[*?"<>|:]/.test(cleaned)) {
+      throw new PyError('OSError', `文件路径包含非法字符: '${rawPath}'`, line);
+    }
+    const base = cleaned.startsWith('/') ? '' : cwd;
+    const rawParts = `${base}/${cleaned}`.split('/');
+    const stack = [];
+    for (const part of rawParts) {
+      if (!part || part === '.') continue;
+      if (part === '..') {
+        if (stack.length > 0) stack.pop();
+        continue;
+      }
+      stack.push(part);
+    }
+    if (stack.length === 0) {
+      throw new PyError('IsADirectoryError', `目标是一个目录: '${rawPath}'`, line);
+    }
+    return '/' + stack.join('/');
+  };
+
+  const assertAllowedFileExt = (resolvedPath, line = 0) => {
+    const lower = resolvedPath.toLowerCase();
+    if (!lower.endsWith('.txt') && !lower.endsWith('.py')) {
+      throw new PyError('OSError', `演示环境仅支持读写 .txt 与 .py 文件：'${resolvedPath}'`, line);
+    }
+  };
+
+  const flushPyFile = (f, line = 0) => {
+    if (!vfsApi) throw new PyError('OSError', '当前运行环境未连接虚拟文件系统', line);
+    if (utf8ByteLen(f.content) > MAX_FILE_BYTES) {
+      throw new PyError('OSError', `写入内容超过演示沙箱单文件上限 (${MAX_FILE_BYTES / 1024} KB)`, line);
+    }
+    try {
+      vfsApi.writeFile(f.targetPath, f.content);
+      recordModified(f.targetPath);
+    } catch (err) {
+      throw new PyError('OSError', err?.message || `写入文件失败: ${f.targetPath}`, line);
+    }
+  };
 
   const tick = (line = 0) => {
     steps++;
@@ -2372,7 +2467,70 @@ function runPythonCode(source) {
         }),
       },
     },
+    'os.path': {
+      __pyType: 'module',
+      name: 'os.path',
+      attrs: {
+        exists: nativeFunc('exists', (a, _kw, line) => {
+          if (!vfsApi) return false;
+          try { return Boolean(vfsApi.getNode(resolveVfsPath(String(a[0] ?? ''), line))); }
+          catch { return false; }
+        }),
+        isfile: nativeFunc('isfile', (a, _kw, line) => {
+          if (!vfsApi) return false;
+          try {
+            const n = vfsApi.getNode(resolveVfsPath(String(a[0] ?? ''), line));
+            return Boolean(n && n.type === 'file');
+          } catch { return false; }
+        }),
+        isdir: nativeFunc('isdir', (a, _kw, line) => {
+          if (!vfsApi) return false;
+          try {
+            const n = vfsApi.getNode(resolveVfsPath(String(a[0] ?? ''), line));
+            return Boolean(n && n.type === 'folder');
+          } catch { return false; }
+        }),
+        join: nativeFunc('join', (a) => a.map((p) => String(p ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/')),
+        basename: nativeFunc('basename', (a) => {
+          const s = String(a[0] ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
+          const idx = s.lastIndexOf('/');
+          return idx >= 0 ? s.slice(idx + 1) : s;
+        }),
+        dirname: nativeFunc('dirname', (a) => {
+          const s = String(a[0] ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
+          const idx = s.lastIndexOf('/');
+          return idx > 0 ? s.slice(0, idx) : (idx === 0 ? '/' : '');
+        }),
+      },
+    },
+    os: {
+      __pyType: 'module',
+      name: 'os',
+      attrs: {
+        getcwd: nativeFunc('getcwd', () => cwd),
+        listdir: nativeFunc('listdir', (a, _kw, line) => {
+          if (!vfsApi) throw new PyError('OSError', '当前运行环境未连接虚拟文件系统', line);
+          const dir = a.length > 0 && a[0] ? resolveVfsPath(String(a[0]), line) : cwd;
+          const node = vfsApi.getNode(dir);
+          if (!node || node.type !== 'folder') {
+            throw new PyError('FileNotFoundError', `找不到目录: '${a[0] ?? cwd}'`, line);
+          }
+          return vfsApi.listDir(dir).map((n) => n.name);
+        }),
+        remove: nativeFunc('remove', (a, _kw, line) => {
+          if (!vfsApi) throw new PyError('OSError', '当前运行环境未连接虚拟文件系统', line);
+          const target = resolveVfsPath(String(a[0] ?? ''), line);
+          const node = vfsApi.getNode(target);
+          if (!node) throw new PyError('FileNotFoundError', `找不到文件: '${a[0]}'`, line);
+          if (node.type === 'folder') throw new PyError('IsADirectoryError', `目标是一个目录: '${a[0]}'`, line);
+          vfsApi.deleteNode(target);
+          recordModified(target);
+          return null;
+        }),
+      },
+    },
   };
+  builtinModules.os.attrs.path = builtinModules['os.path'];
 
   function callValue(fn, args = [], kwargs = {}, line = 0) {
     tick(line);
@@ -2657,8 +2815,78 @@ function runPythonCode(source) {
       if (args.length > 0) appendOut(pyStr(args[0], callValue) + ' [演示输入: ""]\n');
       return '';
     },
-    open: () => {
-      throw new PyError('UnsupportedFeature', '演示沙箱不支持本地文件 open()，请直接使用编辑器内存脚本');
+    open: (args, kwargs, line) => {
+      if (!vfsApi) {
+        throw new PyError('OSError', '当前运行环境未连接虚拟文件系统', line);
+      }
+      const rawName = args.length > 0 ? args[0] : kwargs.file;
+      if (typeof rawName !== 'string' || !rawName.trim()) {
+        throw new PyError('TypeError', 'open() 的文件路径必须是字符串', line);
+      }
+      const rawMode = String(args.length > 1 ? args[1] : (kwargs.mode !== undefined ? kwargs.mode : 'r'));
+      if (rawMode.includes('b')) {
+        throw new PyError('UnsupportedFeature', '演示沙箱暂不支持二进制模式 (b)，请使用文本模式 ("r", "w", "a")', line);
+      }
+      const modeClean = rawMode.replace(/t/g, '');
+      const validModes = new Set(['r', 'w', 'a', 'x', 'r+', 'w+', 'a+']);
+      if (!validModes.has(modeClean)) {
+        throw new PyError('ValueError', `不支持的文件打开模式: '${rawMode}'（支持 r, w, a, x, r+, w+, a+）`, line);
+      }
+      const encoding = String(kwargs.encoding !== undefined ? kwargs.encoding : (args[3] !== undefined ? args[3] : 'utf-8'));
+      const resolved = resolveVfsPath(rawName, line);
+      assertAllowedFileExt(resolved, line);
+
+      const isReadable = modeClean.includes('r') || modeClean.includes('+');
+      const isWritable = modeClean.includes('w') || modeClean.includes('a') || modeClean.includes('x') || modeClean.includes('+');
+      const isAppend = modeClean.startsWith('a');
+      const existing = vfsApi.getNode(resolved);
+
+      if (existing && existing.type === 'folder') {
+        throw new PyError('IsADirectoryError', `目标是一个目录: '${rawName}'`, line);
+      }
+
+      let content = '';
+      let pos = 0;
+      if (modeClean === 'r' || modeClean === 'r+') {
+        if (!existing) {
+          throw new PyError('FileNotFoundError', `找不到文件: '${rawName}'（解析路径：${resolved}）`, line);
+        }
+        content = typeof existing.content === 'string' ? existing.content : '';
+        pos = 0;
+      } else if (modeClean === 'x') {
+        if (existing) {
+          throw new PyError('FileExistsError', `文件已存在: '${rawName}'`, line);
+        }
+        content = '';
+        pos = 0;
+      } else if (modeClean === 'w' || modeClean === 'w+') {
+        content = '';
+        pos = 0;
+      } else if (modeClean === 'a' || modeClean === 'a+') {
+        content = existing && typeof existing.content === 'string' ? existing.content : '';
+        pos = content.length;
+      }
+
+      const fileObj = {
+        __pyType: 'file',
+        __id: objIdSeq++,
+        name: rawName,
+        targetPath: resolved,
+        mode: rawMode,
+        encoding,
+        closed: false,
+        content,
+        pos,
+        readable: isReadable,
+        writable: isWritable,
+        isAppend,
+      };
+      // Create/truncate file immediately on open for w/x/a (missing) matching Python semantics
+      if (modeClean === 'w' || modeClean === 'w+' || modeClean === 'x' || (isAppend && !existing)) {
+        flushPyFile(fileObj, line);
+      }
+      openFiles.push(fileObj);
+      return fileObj;
     },
   };
 
@@ -2668,6 +2896,131 @@ function runPythonCode(source) {
   globalEnv.vars.set('__name__', '__main__');
 
   function getAttr(obj, attr, line) {
+    if (isPyFile(obj)) {
+      const assertOpen = (l) => {
+        if (obj.closed) throw new PyError('ValueError', 'I/O operation on closed file.', l);
+      };
+      const fileProps = {
+        closed: obj.closed,
+        name: obj.name,
+        mode: obj.mode,
+        encoding: obj.encoding,
+      };
+      if (Object.prototype.hasOwnProperty.call(fileProps, attr)) return fileProps[attr];
+      const fileMethods = {
+        read: (a, _kw, l) => {
+          assertOpen(l);
+          if (!obj.readable) throw new PyError('UnsupportedOperation', `文件模式 '${obj.mode}' 不支持读取`, l);
+          const size = a.length > 0 && a[0] !== null ? Math.trunc(Number(a[0])) : -1;
+          if (size < 0) {
+            const out = obj.content.slice(obj.pos);
+            obj.pos = obj.content.length;
+            return out;
+          }
+          const out = obj.content.slice(obj.pos, obj.pos + size);
+          obj.pos += out.length;
+          return out;
+        },
+        readline: (a, _kw, l) => {
+          assertOpen(l);
+          if (!obj.readable) throw new PyError('UnsupportedOperation', `文件模式 '${obj.mode}' 不支持读取`, l);
+          if (obj.pos >= obj.content.length) return '';
+          const size = a.length > 0 && a[0] !== null ? Math.trunc(Number(a[0])) : -1;
+          const nlIdx = obj.content.indexOf('\n', obj.pos);
+          let endIdx = nlIdx === -1 ? obj.content.length : nlIdx + 1;
+          if (size >= 0 && endIdx - obj.pos > size) endIdx = obj.pos + size;
+          const out = obj.content.slice(obj.pos, endIdx);
+          obj.pos = endIdx;
+          return out;
+        },
+        readlines: (_a, _kw, l) => {
+          assertOpen(l);
+          if (!obj.readable) throw new PyError('UnsupportedOperation', `文件模式 '${obj.mode}' 不支持读取`, l);
+          return toIterable(obj, l);
+        },
+        write: (a, _kw, l) => {
+          assertOpen(l);
+          if (!obj.writable) throw new PyError('UnsupportedOperation', `文件模式 '${obj.mode}' 不支持写入`, l);
+          if (typeof a[0] !== 'string') {
+            throw new PyError('TypeError', `write() 参数必须是 str，而不是 '${pyTypeName(a[0])}'`, l);
+          }
+          const text = a[0];
+          if (obj.isAppend) {
+            obj.content += text;
+            obj.pos = obj.content.length;
+          } else {
+            obj.content = obj.content.slice(0, obj.pos) + text + obj.content.slice(obj.pos + text.length);
+            obj.pos += text.length;
+          }
+          flushPyFile(obj, l);
+          return text.length;
+        },
+        writelines: (a, _kw, l) => {
+          assertOpen(l);
+          if (!obj.writable) throw new PyError('UnsupportedOperation', `文件模式 '${obj.mode}' 不支持写入`, l);
+          const items = toIterable(a[0], l);
+          let combined = '';
+          for (const it of items) {
+            if (typeof it !== 'string') {
+              throw new PyError('TypeError', `writelines() 元素必须是 str，而不是 '${pyTypeName(it)}'`, l);
+            }
+            combined += it;
+          }
+          if (obj.isAppend) {
+            obj.content += combined;
+            obj.pos = obj.content.length;
+          } else {
+            obj.content = obj.content.slice(0, obj.pos) + combined + obj.content.slice(obj.pos + combined.length);
+            obj.pos += combined.length;
+          }
+          flushPyFile(obj, l);
+          return null;
+        },
+        flush: (_a, _kw, l) => {
+          assertOpen(l);
+          if (obj.writable) flushPyFile(obj, l);
+          return null;
+        },
+        close: (_a, _kw, l) => {
+          if (!obj.closed) {
+            if (obj.writable) flushPyFile(obj, l);
+            obj.closed = true;
+          }
+          return null;
+        },
+        seek: (a, _kw, l) => {
+          assertOpen(l);
+          const offset = Math.trunc(Number(a[0] ?? 0));
+          const whence = Math.trunc(Number(a[1] ?? 0));
+          if (whence === 0) obj.pos = Math.max(0, offset);
+          else if (whence === 1) obj.pos = Math.max(0, obj.pos + offset);
+          else if (whence === 2) obj.pos = Math.max(0, obj.content.length + offset);
+          else throw new PyError('ValueError', `无效的 whence 值: ${whence}`, l);
+          return obj.pos;
+        },
+        tell: (_a, _kw, l) => {
+          assertOpen(l);
+          return obj.pos;
+        },
+        readable: () => !obj.closed && obj.readable,
+        writable: () => !obj.closed && obj.writable,
+        __enter__: (_a, _kw, l) => {
+          assertOpen(l);
+          return obj;
+        },
+        __exit__: () => {
+          if (!obj.closed) {
+            if (obj.writable) flushPyFile(obj, line);
+            obj.closed = true;
+          }
+          return false;
+        },
+      };
+      if (Object.prototype.hasOwnProperty.call(fileMethods, attr)) {
+        return nativeFunc(attr, fileMethods[attr]);
+      }
+      throw new PyError('AttributeError', `'TextIOWrapper' 对象没有属性 '${attr}'`, line);
+    }
     if (isModule(obj)) {
       if (Object.prototype.hasOwnProperty.call(obj.attrs, attr)) return obj.attrs[attr];
       throw new PyError('AttributeError', `模块 '${obj.name}' 没有属性 '${attr}'`, line);
@@ -3410,6 +3763,25 @@ function runPythonCode(source) {
           throw new PyError('RuntimeError', '手动抛出异常', st.line);
         }
         case 'Try': {
+          const matchesExc = (handler, err) => {
+            if (!handler.excType) return true;
+            if (handler.excType.type === 'Name') {
+              const target = handler.excType.name;
+              if (target === 'Exception' || target === 'BaseException') return true;
+              if (target === err.pyTypeName) return true;
+              if (target === 'OSError' && ['FileNotFoundError', 'FileExistsError', 'IsADirectoryError', 'UnsupportedOperation'].includes(err.pyTypeName)) {
+                return true;
+              }
+              return false;
+            }
+            if (handler.excType.type === 'Tuple') {
+              return handler.excType.elts.some((el) => el.type === 'Name' && (
+                el.name === 'Exception' || el.name === 'BaseException' || el.name === err.pyTypeName ||
+                (el.name === 'OSError' && ['FileNotFoundError', 'FileExistsError', 'IsADirectoryError'].includes(err.pyTypeName))
+              ));
+            }
+            return true;
+          };
           try {
             execBlock(st.body, env);
             execBlock(st.elseBody, env);
@@ -3417,8 +3789,8 @@ function runPythonCode(source) {
             if (err instanceof ReturnSignal || err instanceof BreakSignal || err instanceof ContinueSignal) {
               throw err;
             }
-            if (st.handlers.length === 0) throw err;
-            const h = st.handlers[0];
+            const h = st.handlers.find((cand) => matchesExc(cand, err));
+            if (!h) throw err;
             if (h.excName) envSet(env, h.excName, err.message || String(err));
             execBlock(h.body, env);
           } finally {
@@ -3439,11 +3811,37 @@ function runPythonCode(source) {
           break;
         }
         case 'With': {
-          for (const it of st.items) {
-            const val = evalExpr(it.ctx, env);
-            if (it.alias) assignTarget(it.alias, val, env, st.line);
+          const entered = [];
+          try {
+            for (const it of st.items) {
+              const ctxObj = evalExpr(it.ctx, env);
+              let val = ctxObj;
+              if (isPyFile(ctxObj)) {
+                val = callValue(getAttr(ctxObj, '__enter__', st.line), [], {}, st.line);
+                entered.push(ctxObj);
+              } else if (isInstance(ctxObj)) {
+                const enterFn = findClassMethod(ctxObj.cls, '__enter__');
+                if (enterFn) val = callValue(enterFn, [ctxObj], {}, st.line);
+                entered.push(ctxObj);
+              }
+              if (it.alias) assignTarget(it.alias, val, env, st.line);
+            }
+            execBlock(st.body, env);
+          } finally {
+            for (let i = entered.length - 1; i >= 0; i--) {
+              const ctxObj = entered[i];
+              try {
+                if (isPyFile(ctxObj)) {
+                  callValue(getAttr(ctxObj, '__exit__', st.line), [null, null, null], {}, st.line);
+                } else if (isInstance(ctxObj)) {
+                  const exitFn = findClassMethod(ctxObj.cls, '__exit__');
+                  if (exitFn) callValue(exitFn, [ctxObj, null, null, null], {}, st.line);
+                }
+              } catch {
+                // Keep original error if any
+              }
+            }
           }
-          execBlock(st.body, env);
           break;
         }
         case 'Import': {
@@ -3490,6 +3888,18 @@ function runPythonCode(source) {
     } else {
       stderr = `RuntimeError: ${err?.message || String(err)}`;
     }
+  } finally {
+    // Ensure any unclosed file handles flush cleanly at end of script
+    for (const f of openFiles) {
+      if (!f.closed) {
+        try {
+          if (f.writable) flushPyFile(f, 0);
+        } catch {
+          // Ignore flush errors during teardown
+        }
+        f.closed = true;
+      }
+    }
   }
 
   return {
@@ -3497,6 +3907,7 @@ function runPythonCode(source) {
     stderr,
     elapsedMs: Math.max(0.1, Number((performance.now() - startMs).toFixed(2))),
     truncated,
+    modifiedFiles,
   };
 }
 
@@ -3612,7 +4023,7 @@ export function mountPythonIDE(containerEl, context = {}) {
         <span class="pyide-status-item" data-role="status-pos">行 1, 列 1</span>
         <span class="pyide-status-item">缩进: 4 空格</span>
         <span class="pyide-status-item">UTF-8</span>
-        <span class="pyide-status-item">Python 3.12</span>
+        <span class="pyide-status-item" data-role="status-lang">Python 3.12</span>
       </div>
     </div>
   `;
@@ -3638,12 +4049,18 @@ export function mountPythonIDE(containerEl, context = {}) {
     statusBadge: root.querySelector('[data-role="status-badge"]'),
     statusSaved: root.querySelector('[data-role="status-saved"]'),
     statusPos: root.querySelector('[data-role="status-pos"]'),
+    statusLang: root.querySelector('[data-role="status-lang"]'),
     btnSidebar: root.querySelector('[data-act="toggle-sidebar"]'),
     btnConsole: root.querySelector('.pyide-toolbar [data-act="toggle-console"]'),
   };
 
   function getActiveTab() {
     return state.tabs.find((t) => t.id === state.activeTabId) || null;
+  }
+
+  function isActiveTextTab() {
+    const tab = getActiveTab();
+    return Boolean(tab && isTextFilePath(tab.path || tab.title));
   }
 
   function isTabDirty(tab) {
@@ -3666,16 +4083,19 @@ export function mountPythonIDE(containerEl, context = {}) {
       } catch {
         entries = [];
       }
-      const pyFiles = [];
+      const files = [];
       for (const node of entries) {
         if (node.type === 'folder') {
           walk(node.path, depth + 1);
-        } else if (node.type === 'file' && String(node.name).toLowerCase().endsWith('.py')) {
-          pyFiles.push(node);
+        } else if (
+          node.type === 'file' &&
+          (String(node.name).toLowerCase().endsWith('.py') || isTextFilePath(node.name))
+        ) {
+          files.push(node);
         }
       }
-      if (pyFiles.length > 0 && dirPath !== '/') {
-        groups.push({ dirPath, label: dirPath.replace(/^\//, ''), files: pyFiles });
+      if (files.length > 0 && dirPath !== '/') {
+        groups.push({ dirPath, label: dirPath.replace(/^\//, ''), files });
       }
     }
 
@@ -3698,7 +4118,7 @@ export function mountPythonIDE(containerEl, context = {}) {
     const { groups } = collectVfsFoldersAndPyFiles();
     const active = getActiveTab();
     if (groups.length === 0) {
-      refs.tree.innerHTML = `<div class="pyide-sidebar-empty">暂无 .py 文件</div>`;
+      refs.tree.innerHTML = `<div class="pyide-sidebar-empty">暂无 .py / .txt 文件</div>`;
       return;
     }
     const html = groups
@@ -3707,7 +4127,8 @@ export function mountPythonIDE(containerEl, context = {}) {
         const filesHtml = g.files
           .map((f) => {
             const isActive = active && active.path === f.path ? ' is-active' : '';
-            return `<button type="button" class="pyide-tree-file${isActive}" data-file-path="${escapeHtml(f.path)}" title="${escapeHtml(f.path)}">${icons.python}<span class="pyide-tree-name">${escapeHtml(f.name)}</span></button>`;
+            const fileIcon = isTextFilePath(f.name) ? icons.txt : icons.python;
+            return `<button type="button" class="pyide-tree-file${isActive}" data-file-path="${escapeHtml(f.path)}" title="${escapeHtml(f.path)}">${fileIcon}<span class="pyide-tree-name">${escapeHtml(f.name)}</span></button>`;
           })
           .join('');
         return `<div class="pyide-tree-group${collapsed}" data-dir="${escapeHtml(g.dirPath)}">
@@ -3731,8 +4152,9 @@ export function mountPythonIDE(containerEl, context = {}) {
         ].filter(Boolean).join(' ');
         const titleCls = tab.missing ? 'pyide-tab-title pyide-tab-missing' : 'pyide-tab-title';
         const tip = tab.missing ? `${tab.path || tab.title}（原文件已被移动或删除）` : (tab.path || tab.title);
+        const tabIcon = isTextFilePath(tab.path || tab.title) ? icons.txt : icons.python;
         return `<div class="${cls}" role="tab" aria-selected="${tab.id === state.activeTabId}" data-tab-id="${tab.id}" title="${escapeHtml(tip)}">
-          ${icons.python}
+          ${tabIcon}
           <span class="${titleCls}">${escapeHtml(tab.title)}</span>
           <span class="pyide-tab-end">
             <span class="pyide-tab-dirty" aria-label="未保存"></span>
@@ -3801,13 +4223,23 @@ export function mountPythonIDE(containerEl, context = {}) {
 
   function renderHighlight() {
     const val = refs.textarea.value;
-    refs.highlightCode.innerHTML = tokenizePython(val);
+    if (isActiveTextTab()) {
+      const normalized = String(val ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      refs.highlightCode.innerHTML = `${escapeHtml(normalized)}\n`;
+    } else {
+      refs.highlightCode.innerHTML = tokenizePython(val);
+    }
     updateGutterAndActiveLine();
     syncScroll();
   }
 
   function updateStatusBar() {
     const active = getActiveTab();
+    if (refs.statusLang) {
+      refs.statusLang.textContent = active && isTextFilePath(active.path || active.title)
+        ? '纯文本 (.txt)'
+        : 'Python 3.12';
+    }
     refs.statusBadge.textContent = state.statusText;
     refs.statusBadge.className = 'pyide-status-badge' + (
       state.statusKind === 'ok' ? ' is-ok'
@@ -4030,8 +4462,8 @@ export function mountPythonIDE(containerEl, context = {}) {
     backdrop.className = 'pyide-modal-backdrop';
     backdrop.innerHTML = `
       <div class="pyide-modal" role="dialog" aria-modal="true" aria-labelledby="${uid}-save-title">
-        <h3 class="pyide-modal-title" id="${uid}-save-title">保存 Python 文件</h3>
-        <p class="pyide-modal-desc">选择目标文件夹并输入以 .py 结尾的文件名。</p>
+        <h3 class="pyide-modal-title" id="${uid}-save-title">保存文件</h3>
+        <p class="pyide-modal-desc">选择目标文件夹并输入以 .py 或 .txt 结尾的文件名。</p>
         <div class="pyide-field">
           <label for="${uid}-save-dir">保存位置</label>
           <select id="${uid}-save-dir" class="pyide-select">
@@ -4040,7 +4472,7 @@ export function mountPythonIDE(containerEl, context = {}) {
         </div>
         <div class="pyide-field">
           <label for="${uid}-save-name">文件名</label>
-          <input id="${uid}-save-name" class="pyide-input" type="text" value="${escapeHtml(suggestedName)}" placeholder="example.py" />
+          <input id="${uid}-save-name" class="pyide-input" type="text" value="${escapeHtml(suggestedName)}" placeholder="example.py 或 notes.txt" />
         </div>
         <div class="pyide-modal-error" data-role="err"></div>
         <div class="pyide-modal-actions">
@@ -4071,8 +4503,9 @@ export function mountPythonIDE(containerEl, context = {}) {
         return;
       }
       if (!name.includes('.')) name += '.py';
-      if (!name.toLowerCase().endsWith('.py')) {
-        errEl.textContent = '仅支持保存 .py 格式的 Python 文件';
+      const lowerName = name.toLowerCase();
+      if (!lowerName.endsWith('.py') && !lowerName.endsWith('.txt')) {
+        errEl.textContent = '仅支持保存 .py（Python）或 .txt（文本文档）格式';
         return;
       }
       const dir = dirEl.value || '/文档/Python项目';
@@ -4207,6 +4640,10 @@ export function mountPythonIDE(containerEl, context = {}) {
   function runActive() {
     const tab = getActiveTab();
     if (!tab) return null;
+    if (isTextFilePath(tab.path || tab.title)) {
+      notify('纯文本文件 (.txt) 无法直接运行，请切换到 .py 脚本后运行', 'info');
+      return null;
+    }
     tab.content = refs.textarea.value;
     setConsoleOpen(true);
 
@@ -4214,8 +4651,15 @@ export function mountPythonIDE(containerEl, context = {}) {
     state.statusText = '正在运行...';
     updateStatusBar();
 
-    const result = runPythonCode(tab.content);
+    const scriptDir = tab.path ? dirname(tab.path) : '/文档/Python项目';
+    const result = runPythonCode(tab.content, {
+      cwd: scriptDir,
+      vfs: { getNode, readFile, writeFile, listDir, deleteNode },
+    });
     const hasErr = Boolean(result.stderr);
+    const modifiedNote = result.modifiedFiles && result.modifiedFiles.length > 0
+      ? `文件已同步更新：${result.modifiedFiles.join('、')}`
+      : '';
 
     appendConsoleEntry({
       kind: hasErr ? 'err' : 'ok',
@@ -4224,6 +4668,7 @@ export function mountPythonIDE(containerEl, context = {}) {
       elapsedMs: result.elapsedMs,
       stdout: result.stdout,
       stderr: result.stderr,
+      system: modifiedNote,
     });
 
     refs.consoleMeta.textContent = hasErr
@@ -4312,6 +4757,10 @@ export function mountPythonIDE(containerEl, context = {}) {
     const val = ta.value;
     const start = ta.selectionStart;
     const end = ta.selectionEnd;
+    if (isActiveTextTab()) {
+      replaceRangePreserveUndo(start, end, '\n', start + 1, start + 1);
+      return;
+    }
     const lineStart = val.lastIndexOf('\n', start - 1) + 1;
     const beforeCursor = val.slice(lineStart, start);
     const indentMatch = beforeCursor.match(/^[\t ]*/);
@@ -4342,6 +4791,7 @@ export function mountPythonIDE(containerEl, context = {}) {
   }
 
   function handleToggleComment() {
+    if (isActiveTextTab()) return;
     const ta = refs.textarea;
     const val = ta.value;
     const start = ta.selectionStart;

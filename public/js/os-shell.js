@@ -85,6 +85,18 @@ export function getPythonFileIconSvg() {
   </svg>`;
 }
 
+export function getTextFileIconSvg() {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" d="M5 2.5H14.5L19 7V20.5C19 21.05 18.55 21.5 18 21.5H5C4.45 21.5 4 21.05 4 20.5V3.5C4 2.95 4.45 2.5 5 2.5Z"/>
+    <path fill="#E2E8F0" d="M14.5 2.5V6.2C14.5 6.64 14.86 7 15.3 7H19L14.5 2.5Z"/>
+    <line x1="7" y1="10" x2="15.8" y2="10" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round"/>
+    <line x1="7" y1="13" x2="16.5" y2="13" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round"/>
+    <line x1="7" y1="16" x2="12.8" y2="16" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round"/>
+    <rect x="6.5" y="17.8" width="11" height="2.4" rx="0.8" fill="#475569"/>
+    <text x="12" y="19.6" text-anchor="middle" fill="#FFFFFF" font-size="2.1" font-family="system-ui, sans-serif" font-weight="700" letter-spacing="0.2">TXT</text>
+  </svg>`;
+}
+
 const ICONS = {
   search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.6"/><path d="M15.8 15.8L20.5 20.5"/></svg>`,
   searchTaskbar: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.6" stroke="#1E293B" stroke-width="1.9"/><path d="M15.8 15.8L20.5 20.5" stroke="#0067C0" stroke-width="2.1" stroke-linecap="round"/></svg>`,
@@ -556,13 +568,32 @@ export function createOsShell({
     }
   }
 
+  function isSupportedFile(node) {
+    if (!node || node.type !== 'file') return false;
+    const lower = String(node.name || '').toLowerCase();
+    return lower.endsWith('.py') || lower.endsWith('.txt');
+  }
+
+  function getFileIconSvgForNode(node) {
+    return String(node?.name || '').toLowerCase().endsWith('.txt')
+      ? getTextFileIconSvg()
+      : getPythonFileIconSvg();
+  }
+
   function getRecommendedPyFiles() {
     if (!vfs?.searchFiles) return [];
     try {
-      const matches = vfs.searchFiles('.py') || [];
-      return matches
-        .filter((n) => n && n.type === 'file' && String(n.name || '').toLowerCase().endsWith('.py'))
-        .slice(0, 6);
+      const py = vfs.searchFiles('.py') || [];
+      const txt = vfs.searchFiles('.txt') || [];
+      const seen = new Set();
+      const merged = [];
+      for (const n of [...txt, ...py]) {
+        if (isSupportedFile(n) && !seen.has(n.path)) {
+          seen.add(n.path);
+          merged.push(n);
+        }
+      }
+      return merged.slice(0, 6);
     } catch {
       return [];
     }
@@ -576,7 +607,7 @@ export function createOsShell({
       empty.className = 'win-start-search-empty';
       empty.style.gridColumn = '1 / -1';
       empty.style.padding = '16px';
-      empty.textContent = '暂无 Python 文件，点击右键或“新建”开始创建';
+      empty.textContent = '暂无文件，点击右键或“新建”开始创建';
       startRecEl.appendChild(empty);
       return;
     }
@@ -589,7 +620,7 @@ export function createOsShell({
       item.title = file.path;
       const parentDir = file.path.slice(0, file.path.lastIndexOf('/')) || '/';
       item.innerHTML = `
-        <span class="win-start-rec-icon">${getPythonFileIconSvg()}</span>
+        <span class="win-start-rec-icon">${getFileIconSvgForNode(file)}</span>
         <span class="win-start-rec-text">
           <span class="win-start-rec-name"></span>
           <span class="win-start-rec-path"></span>
@@ -625,9 +656,7 @@ export function createOsShell({
     );
     let matchedFiles = [];
     try {
-      matchedFiles = (vfs?.searchFiles?.(query) || []).filter(
-        (n) => n && n.type === 'file' && String(n.name || '').toLowerCase().endsWith('.py')
-      );
+      matchedFiles = (vfs?.searchFiles?.(query) || []).filter(isSupportedFile);
     } catch {
       matchedFiles = [];
     }
@@ -635,7 +664,7 @@ export function createOsShell({
     if (matchedApps.length === 0 && matchedFiles.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'win-start-search-empty';
-      empty.textContent = `未找到与“${query}”匹配的应用或 Python 文件`;
+      empty.textContent = `未找到与“${query}”匹配的应用或文件`;
       startSearchResultsEl.appendChild(empty);
       return;
     }
@@ -671,7 +700,7 @@ export function createOsShell({
     if (matchedFiles.length > 0) {
       const lbl = document.createElement('div');
       lbl.className = 'win-start-search-group-label';
-      lbl.textContent = 'Python 文件 (.py)';
+      lbl.textContent = '文件 (.py / .txt)';
       startSearchResultsEl.appendChild(lbl);
       for (const file of matchedFiles.slice(0, 10)) {
         const row = document.createElement('button');
@@ -680,7 +709,7 @@ export function createOsShell({
         row.setAttribute('role', 'listitem');
         const parentDir = file.path.slice(0, file.path.lastIndexOf('/')) || '/';
         row.innerHTML = `
-          <span class="win-start-rec-icon">${getPythonFileIconSvg()}</span>
+          <span class="win-start-rec-icon">${getFileIconSvgForNode(file)}</span>
           <span class="win-start-rec-text">
             <span class="win-start-rec-name"></span>
             <span class="win-start-rec-path"></span>
@@ -813,7 +842,10 @@ export function createOsShell({
 
     contextMenu.append(
       createCtxItem(ICONS.newFile, '新建 Python 文件', '.py', () => {
-        openNewFileDialog();
+        openNewFileDialog('.py');
+      }),
+      createCtxItem(ICONS.newFile, '新建文本文档', '.txt', () => {
+        openNewFileDialog('.txt');
       }),
       createCtxItem(
         state.softDim ? ICONS.brightness : ICONS.moon,
@@ -830,7 +862,7 @@ export function createOsShell({
     );
 
     const menuW = 224;
-    const menuH = 200;
+    const menuH = 236;
     const clampedX = Math.min(x, window.innerWidth - menuW - 8);
     const clampedY = Math.min(y, window.innerHeight - 48 - menuH - 8);
     contextMenu.style.left = `${Math.max(8, Math.round(clampedX))}px`;
@@ -853,15 +885,23 @@ export function createOsShell({
     if (state.powerOpen) setPowerMenuOpen(false);
   }
 
-  // New Python File Dialog
-  function openNewFileDialog() {
+  // New File Dialog (.py or .txt)
+  let newFileDefaultExt = '.py';
+  const newFileTitleEl = document.getElementById('win-new-file-title');
+
+  function openNewFileDialog(ext = '.py') {
+    newFileDefaultExt = ext === '.txt' ? '.txt' : '.py';
+    if (newFileTitleEl) {
+      newFileTitleEl.textContent = newFileDefaultExt === '.txt' ? '新建文本文档' : '新建 Python 文件';
+    }
     newFileError.hidden = true;
     newFileError.textContent = '';
-    newFileInput.value = 'demo_script.py';
+    newFileInput.value = newFileDefaultExt === '.txt' ? 'notes_new.txt' : 'demo_script.py';
     newFileDialog.hidden = false;
     setTimeout(() => {
       newFileInput.focus();
-      newFileInput.setSelectionRange(0, newFileInput.value.indexOf('.py'));
+      const dotIdx = newFileInput.value.lastIndexOf('.');
+      newFileInput.setSelectionRange(0, dotIdx > 0 ? dotIdx : newFileInput.value.length);
     }, 30);
   }
 
@@ -877,20 +917,26 @@ export function createOsShell({
 
   newFileForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    const rawName = newFileInput.value.trim();
+    let rawName = newFileInput.value.trim();
     if (!rawName) {
       newFileError.textContent = '请输入文件名称。';
       newFileError.hidden = false;
       return;
     }
+    if (!rawName.includes('.') && newFileDefaultExt === '.txt') {
+      rawName += '.txt';
+    }
     try {
-      const template = `# -*- coding: utf-8 -*-\n"""新建 Python 演示脚本"""\n\ndef main():\n    print("Hello from Windows 11 演示系统!")\n\nif __name__ == "__main__":\n    main()\n`;
+      const isTxt = rawName.toLowerCase().endsWith('.txt');
+      const template = isTxt
+        ? '新建文本文档\n'
+        : `# -*- coding: utf-8 -*-\n"""新建 Python 演示脚本"""\n\ndef main():\n    print("Hello from Windows 11 演示系统!")\n\nif __name__ == "__main__":\n    main()\n`;
       const created = vfs.createFile('/桌面', rawName, template);
       closeNewFileDialog();
       notify(`已创建 ${created.name}`, 'success');
       onOpenPythonFile(created.path);
     } catch (err) {
-      newFileError.textContent = err?.message || '仅支持创建 .py Python 文件。';
+      newFileError.textContent = err?.message || '仅支持创建 .py 或 .txt 文件。';
       newFileError.hidden = false;
     }
   });

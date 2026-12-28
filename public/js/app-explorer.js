@@ -151,6 +151,16 @@ function makeIcons(prefix) {
       </g>
     </svg>`,
 
+    txtFile: `<svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#FFFFFF" stroke="#CFD6DF" stroke-width="1" d="M6 2.5H14.2L19 7.3V20C19 20.828 18.328 21.5 17.5 21.5H6.5C5.672 21.5 5 20.828 5 20V3.5C5 2.948 5.448 2.5 6 2.5Z"/>
+      <path fill="#E8EEF5" d="M14 2.6V6.8C14 7.352 14.448 7.8 15 7.8H18.9L14 2.6Z"/>
+      <line x1="7.5" y1="10" x2="15.8" y2="10" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round"/>
+      <line x1="7.5" y1="13" x2="16.5" y2="13" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round"/>
+      <line x1="7.5" y1="16" x2="13" y2="16" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round"/>
+      <rect x="6.8" y="17.8" width="10.4" height="2.4" rx="0.8" fill="#475569"/>
+      <text x="12" y="19.6" text-anchor="middle" fill="#FFFFFF" font-size="2.1" font-family="system-ui, sans-serif" font-weight="700" letter-spacing="0.2">TXT</text>
+    </svg>`,
+
     desktop: `<svg viewBox="0 0 24 24" aria-hidden="true">
       <rect x="2.5" y="4" width="19" height="12.5" rx="1.8" fill="url(#${prefix}-desktop-scr)" stroke="#0052A3" stroke-width="0.6"/>
       <path fill="#FFFFFF" fill-opacity="0.22" d="M3.5 14C7.5 11.2 12.5 12 20.5 7.5V15.5H3.5V14Z"/>
@@ -236,7 +246,18 @@ function getNodeIcon(icons, node) {
     if (node.path === '/文档/Python项目') return icons.folderCode;
     return icons.folder;
   }
+  if (node.ext === '.txt' || String(node.name || '').toLowerCase().endsWith('.txt')) {
+    return icons.txtFile;
+  }
   return icons.pyFile;
+}
+
+function getNodeTypeLabel(node) {
+  if (!node || node.type === 'folder') return '文件夹';
+  if (node.ext === '.txt' || String(node.name || '').toLowerCase().endsWith('.txt')) {
+    return '文本文档';
+  }
+  return 'Python 源文件';
 }
 
 /**
@@ -342,8 +363,10 @@ export function mountExplorer(containerEl, context = {}) {
     if (!existing.has(desiredName.toLowerCase())) {
       return desiredName;
     }
-    const ext = isFile ? '.py' : '';
-    const stem = isFile ? desiredName.slice(0, -3) : desiredName;
+    const lower = desiredName.toLowerCase();
+    const dot = lower.lastIndexOf('.');
+    const ext = isFile && dot >= 0 ? desiredName.slice(dot) : (isFile ? '.py' : '');
+    const stem = isFile && dot >= 0 ? desiredName.slice(0, dot) : desiredName;
     let candidate = `${stem}_副本${ext}`;
     let counter = 2;
     while (existing.has(candidate.toLowerCase())) {
@@ -464,10 +487,14 @@ export function mountExplorer(containerEl, context = {}) {
     if (!node) return;
     if (node.type === 'folder') {
       navigate(node.path);
-    } else if (node.type === 'file' && node.ext === '.py' && node.name.toLowerCase().endsWith('.py')) {
+    } else if (
+      node.type === 'file' &&
+      (node.ext === '.py' || node.ext === '.txt' ||
+        node.name.toLowerCase().endsWith('.py') || node.name.toLowerCase().endsWith('.txt'))
+    ) {
       openPythonFile(node.path);
     } else {
-      notify('当前系统仅支持打开 Python 文件（.py）', 'warning');
+      notify('当前系统仅支持打开 Python 文件（.py）与文本文档（.txt）', 'warning');
     }
   }
 
@@ -487,7 +514,8 @@ export function mountExplorer(containerEl, context = {}) {
     if (input) {
       input.focus();
       const val = input.value;
-      const dotIdx = val.toLowerCase().endsWith('.py') ? val.length - 3 : val.length;
+      const lower = val.toLowerCase();
+      const dotIdx = (lower.endsWith('.py') || lower.endsWith('.txt')) ? val.lastIndexOf('.') : val.length;
       input.setSelectionRange(0, dotIdx);
     }
   }
@@ -526,7 +554,9 @@ export function mountExplorer(containerEl, context = {}) {
     const defaultValue =
       kind === 'new-file'
         ? findUniqueChildName(getCurrentPath(), 'script.py', true)
-        : findUniqueChildName(getCurrentPath(), '新建文件夹', false);
+        : kind === 'new-txt'
+          ? findUniqueChildName(getCurrentPath(), 'notes.txt', true)
+          : findUniqueChildName(getCurrentPath(), '新建文件夹', false);
 
     state.modal = {
       kind,
@@ -539,9 +569,8 @@ export function mountExplorer(containerEl, context = {}) {
     const input = rootEl.querySelector('.exp-modal-input');
     if (input) {
       input.focus();
-      const end = kind === 'new-file' && input.value.toLowerCase().endsWith('.py')
-        ? input.value.length - 3
-        : input.value.length;
+      const dotIdx = (kind === 'new-file' || kind === 'new-txt') ? input.value.lastIndexOf('.') : -1;
+      const end = dotIdx > 0 ? dotIdx : input.value.length;
       input.setSelectionRange(0, end);
     }
   }
@@ -787,6 +816,10 @@ export function mountExplorer(containerEl, context = {}) {
                 <span class="exp-menu-item-icon">${icons.pyFile}</span>
                 <span class="exp-menu-item-label">Python 文件 (.py)</span>
               </button>
+              <button type="button" class="exp-menu-item" role="menuitem" data-cmd="new-txt">
+                <span class="exp-menu-item-icon">${icons.txtFile}</span>
+                <span class="exp-menu-item-label">文本文档 (.txt)</span>
+              </button>
               <button type="button" class="exp-menu-item" role="menuitem" data-cmd="new-folder">
                 <span class="exp-menu-item-icon">${icons.folder}</span>
                 <span class="exp-menu-item-label">文件夹</span>
@@ -912,7 +945,7 @@ export function mountExplorer(containerEl, context = {}) {
         <div class="exp-empty" data-blank-area="true">
           ${isSearching() ? icons.search : icons.folder}
           <div class="exp-empty-title">${isSearching() ? '没有找到匹配的文件或文件夹' : '此文件夹为空'}</div>
-          <div class="exp-empty-desc">${isSearching() ? '请尝试输入其他关键词（如 .py 或文件名）。' : '可点击左上角“+ 新建”或右键创建 Python 文件（.py）。'}</div>
+          <div class="exp-empty-desc">${isSearching() ? '请尝试输入其他关键词（如 .py、.txt 或文件名）。' : '可点击左上角“+ 新建”或右键创建 Python 文件（.py）或文本文档（.txt）。'}</div>
           ${!isSearching() ? `<button type="button" class="exp-btn" data-cmd="new-file">新建 Python 文件</button>` : ''}
         </div>
       `;
@@ -938,7 +971,7 @@ export function mountExplorer(containerEl, context = {}) {
           const selected = state.selectedPath === node.path;
           const isCut = cutPath === node.path;
           const isRenaming = state.renamingPath === node.path;
-          const typeLabel = node.type === 'folder' ? '文件夹' : 'Python 源文件';
+          const typeLabel = getNodeTypeLabel(node);
           const sizeLabel = node.type === 'folder' ? '' : formatSize(node.size);
           const parentPath = getParentPath(node.path);
           return `
@@ -1005,7 +1038,7 @@ export function mountExplorer(containerEl, context = {}) {
       parts.push('<span class="exp-status-sep"></span>');
       parts.push('<span>已选择 1 个项目</span>');
       parts.push('<span class="exp-status-sep"></span>');
-      parts.push(`<span>${sel.type === 'folder' ? '文件夹' : 'Python 源文件'}</span>`);
+      parts.push(`<span>${escapeHtml(getNodeTypeLabel(sel))}</span>`);
       if (sel.type === 'file') {
         parts.push('<span class="exp-status-sep"></span>');
         parts.push(`<span>${formatSize(sel.size)}</span>`);
@@ -1032,8 +1065,8 @@ export function mountExplorer(containerEl, context = {}) {
     const html = node
       ? `
         <button type="button" class="exp-menu-item is-primary" role="menuitem" data-ctx="open">
-          <span class="exp-menu-item-icon">${node.type === 'folder' ? icons.open : icons.pyFile}</span>
-          <span class="exp-menu-item-label">${node.type === 'folder' ? '打开' : '在 Python 编辑器中打开'}</span>
+          <span class="exp-menu-item-icon">${node.type === 'folder' ? icons.open : getNodeIcon(icons, node)}</span>
+          <span class="exp-menu-item-label">${node.type === 'folder' ? '打开' : (node.ext === '.txt' ? '在编辑器中打开' : '在 Python 编辑器中打开')}</span>
         </button>
         <div class="exp-menu-sep"></div>
         <button type="button" class="exp-menu-item" role="menuitem" data-ctx="cut" ${isProtected ? 'disabled' : ''}>
@@ -1066,6 +1099,10 @@ export function mountExplorer(containerEl, context = {}) {
         <button type="button" class="exp-menu-item" role="menuitem" data-ctx="new-file" ${isSearching() ? 'disabled' : ''}>
           <span class="exp-menu-item-icon">${icons.pyFile}</span>
           <span class="exp-menu-item-label">新建 Python 文件 (.py)</span>
+        </button>
+        <button type="button" class="exp-menu-item" role="menuitem" data-ctx="new-txt" ${isSearching() ? 'disabled' : ''}>
+          <span class="exp-menu-item-icon">${icons.txtFile}</span>
+          <span class="exp-menu-item-label">新建文本文档 (.txt)</span>
         </button>
         <button type="button" class="exp-menu-item" role="menuitem" data-ctx="new-folder" ${isSearching() ? 'disabled' : ''}>
           <span class="exp-menu-item-icon">${icons.folder}</span>
@@ -1133,15 +1170,21 @@ export function mountExplorer(containerEl, context = {}) {
       return;
     }
 
-    const isFile = m.kind === 'new-file';
+    const isPyFile = m.kind === 'new-file';
+    const isTxtFile = m.kind === 'new-txt';
+    const isFile = isPyFile || isTxtFile;
+    const modalTitle = isTxtFile ? '新建文本文档' : (isPyFile ? '新建 Python 文件' : '新建文件夹');
+    const modalHint = isFile
+      ? '支持 .py 与 .txt 扩展名（省略扩展名时将自动补全对应类型）。'
+      : '请避免使用 \\ / : * ? " < > | 等字符。';
     modalLayerEl.innerHTML = `
       <div class="exp-modal-backdrop" data-modal-backdrop>
         <div class="exp-modal" role="dialog" aria-modal="true" aria-labelledby="${uid}-modal-title">
           <div class="exp-modal-body">
-            <h3 class="exp-modal-title" id="${uid}-modal-title">${isFile ? '新建 Python 文件' : '新建文件夹'}</h3>
+            <h3 class="exp-modal-title" id="${uid}-modal-title">${modalTitle}</h3>
             <p class="exp-modal-desc">创建位置：${escapeHtml(toDisplayPath(getCurrentPath()))}</p>
             <input type="text" class="exp-modal-input" value="${escapeHtml(m.value)}" spellcheck="false" autocomplete="off" aria-label="名称" />
-            <div class="exp-modal-hint">${isFile ? '仅支持 .py 扩展名（省略扩展名时将自动补全为 .py）。' : '请避免使用 \\ / : * ? " < > | 等字符。'}</div>
+            <div class="exp-modal-hint">${modalHint}</div>
             ${m.error ? `<div class="exp-modal-error" role="alert">${escapeHtml(m.error)}</div>` : ''}
           </div>
           <div class="exp-modal-footer">
@@ -1174,10 +1217,17 @@ export function mountExplorer(containerEl, context = {}) {
     const val = input ? input.value : '';
     try {
       let created;
-      if (m.kind === 'new-file') {
-        const stem = val.trim().replace(/\.py$/i, '') || 'script';
-        const template = `"""${stem} - 新建 Python 脚本"""\n\n\ndef main():\n    print("Hello from ${stem}.py")\n\n\nif __name__ == "__main__":\n    main()\n`;
-        created = createFile(getCurrentPath(), val, template);
+      if (m.kind === 'new-file' || m.kind === 'new-txt') {
+        let nameToCreate = val.trim();
+        if (m.kind === 'new-txt' && nameToCreate && !nameToCreate.includes('.')) {
+          nameToCreate += '.txt';
+        }
+        const isTxt = nameToCreate.toLowerCase().endsWith('.txt');
+        const stem = nameToCreate.replace(/\.(py|txt)$/i, '') || (isTxt ? 'notes' : 'script');
+        const template = isTxt
+          ? ''
+          : `"""${stem} - 新建 Python 脚本"""\n\n\ndef main():\n    print("Hello from ${stem}.py")\n\n\nif __name__ == "__main__":\n    main()\n`;
+        created = createFile(getCurrentPath(), nameToCreate, template);
         notify(`已创建 ${created.name}`, 'success');
       } else {
         created = createFolder(getCurrentPath(), val);
@@ -1186,7 +1236,7 @@ export function mountExplorer(containerEl, context = {}) {
       state.modal = null;
       state.selectedPath = created.path;
       render();
-      if (m.kind === 'new-file') {
+      if (m.kind === 'new-file' || m.kind === 'new-txt') {
         // Focus item so user can double-click or press Enter to edit immediately.
         rootEl.focus({ preventScroll: true });
       }
@@ -1236,6 +1286,9 @@ export function mountExplorer(containerEl, context = {}) {
         break;
       case 'new-file':
         openNewModal('new-file');
+        break;
+      case 'new-txt':
+        openNewModal('new-txt');
         break;
       case 'new-folder':
         openNewModal('new-folder');
@@ -1463,6 +1516,8 @@ export function mountExplorer(containerEl, context = {}) {
         copyPathText(targetPath);
       } else if (action === 'new-file') {
         openNewModal('new-file');
+      } else if (action === 'new-txt') {
+        openNewModal('new-txt');
       } else if (action === 'new-folder') {
         openNewModal('new-folder');
       } else if (action === 'paste') {

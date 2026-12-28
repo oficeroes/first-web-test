@@ -78,6 +78,14 @@ function joinPath(dirPath, name) {
   return base === '/' ? `/${name}` : `${base}/${name}`;
 }
 
+const ALLOWED_EXTS = new Set(['.py', '.txt']);
+
+function getFileExt(name) {
+  const lower = String(name || '').toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  return dot >= 0 ? lower.slice(dot) : '';
+}
+
 function validateBaseName(rawName, isFile) {
   if (typeof rawName !== 'string') {
     throw new Error('名称不能为空');
@@ -105,17 +113,18 @@ function validateBaseName(rawName, isFile) {
 
   const lower = trimmed.toLowerCase();
   if (trimmed.endsWith('.')) {
-    throw new Error('仅支持创建 Python 文件（.py 扩展名）');
+    throw new Error('仅支持创建 Python 文件（.py）或文本文档（.txt）');
   }
-  if (lower.endsWith('.py')) {
-    const stem = trimmed.slice(0, -3).trim();
+  const ext = getFileExt(lower);
+  if (ext === '.py' || ext === '.txt') {
+    const stem = trimmed.slice(0, -ext.length).trim();
     if (!stem) {
       throw new Error('文件名不能为空');
     }
-    return `${stem}.py`;
+    return `${stem}${ext}`;
   }
   if (trimmed.includes('.')) {
-    throw new Error('当前系统仅支持 Python 文件（.py），不支持其他扩展名');
+    throw new Error('当前系统仅支持 Python 文件（.py）与文本文档（.txt），不支持其他扩展名');
   }
   return `${trimmed}.py`;
 }
@@ -158,16 +167,19 @@ function createDefaultEntries() {
     modified,
   });
 
-  const makeFile = (id, path, modified, content) => ({
-    id,
-    name: getBaseName(path),
-    path,
-    type: 'file',
-    ext: '.py',
-    size: byteSize(content),
-    modified,
-    content,
-  });
+  const makeFile = (id, path, modified, content) => {
+    const name = getBaseName(path);
+    return {
+      id,
+      name,
+      path,
+      type: 'file',
+      ext: getFileExt(name),
+      size: byteSize(content),
+      modified,
+      content,
+    };
+  };
 
   return [
     makeFolder('dir-desktop', '/桌面', ts.desktop),
@@ -677,6 +689,82 @@ if __name__ == "__main__":
     main()
 `
     ),
+
+    makeFile(
+      'file-desktop-notes',
+      '/桌面/notes.txt',
+      '2026-12-28T11:30:00.000Z',
+      `欢迎使用文本文档 (.txt)！
+你可以在 Python 脚本中使用 open() 对本文件进行读取、覆盖写入或追加内容。
+
+示例提示：
+- 读取：with open("notes.txt", "r", encoding="utf-8") as f: ...
+- 覆盖：with open("notes.txt", "w", encoding="utf-8") as f: ...
+- 追加：with open("notes.txt", "a", encoding="utf-8") as f: ...
+`
+    ),
+
+    makeFile(
+      'file-proj-students',
+      '/文档/Python项目/students.txt',
+      '2026-12-28T11:32:00.000Z',
+      `小明,92
+小红,88
+小刚,95
+小华,79
+`
+    ),
+
+    makeFile(
+      'file-proj-file-io-demo',
+      '/文档/Python项目/file_io_demo.py',
+      '2026-12-28T11:35:00.000Z',
+      `"""文件读写教学示例：演示 open() 的读取(r)、覆盖写入(w)与追加写入(a)。"""
+
+
+def main():
+    # 1. 读取同目录下的 students.txt
+    print("=== 1. 读取 students.txt ===")
+    with open("students.txt", "r", encoding="utf-8") as f:
+        lines = f.readlines()
+
+    scores = []
+    for line in lines:
+        text = line.strip()
+        if not text:
+            continue
+        name, score_str = text.split(",")
+        score = int(score_str)
+        scores.append(score)
+        print(f"  {name}: {score} 分")
+
+    avg = sum(scores) / len(scores)
+    print(f"平均分: {avg:.1f}\\n")
+
+    # 2. 使用 "w" 模式覆盖写入新文件（不存在时自动创建）
+    report_path = "demo_output.txt"
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write("=== 班级成绩报告 ===\\n")
+        f.write(f"学生人数: {len(scores)}\\n")
+        f.write(f"平均成绩: {avg:.1f}\\n")
+
+    # 3. 使用 "a" 模式向文件末尾追加内容
+    with open(report_path, "a", encoding="utf-8") as f:
+        f.write(f"最高成绩: {max(scores)}\\n")
+        f.write("状态: 写入与追加演示完成！\\n")
+
+    # 4. 重新读取 demo_output.txt 验证结果
+    print("=== 2. demo_output.txt 最新内容 ===")
+    with open(report_path, "r", encoding="utf-8") as f:
+        print(f.read())
+
+    print("提示：可在左侧文件栏或文件资源管理器中双击打开 demo_output.txt 查看！")
+
+
+if __name__ == "__main__":
+    main()
+`
+    ),
   ];
 }
 
@@ -699,11 +787,13 @@ function isValidNodeShape(raw) {
     }
   }
 
-  if (raw.type === 'file' && !getBaseName(normalized).toLowerCase().endsWith('.py')) {
+  if (raw.type === 'file' && !ALLOWED_EXTS.has(getFileExt(getBaseName(normalized)))) {
     return false;
   }
   return true;
 }
+
+const TXT_SEED_FLAG_KEY = 'win11_demo_vfs_txt_seeded_v1';
 
 function ensureRequiredFolders(nodes) {
   const existingPaths = new Set(nodes.map((n) => n.path));
@@ -715,6 +805,31 @@ function ensureRequiredFolders(nodes) {
     }
   }
   return nodes;
+}
+
+function seedTeachingTxtSamplesOnce(nodes) {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    if (window.localStorage.getItem(TXT_SEED_FLAG_KEY) === '1') return false;
+    const targets = new Set([
+      '/桌面/notes.txt',
+      '/文档/Python项目/students.txt',
+      '/文档/Python项目/file_io_demo.py',
+    ]);
+    const existingPaths = new Set(nodes.map((n) => n.path));
+    let changed = false;
+    for (const entry of createDefaultEntries()) {
+      if (targets.has(entry.path) && !existingPaths.has(entry.path)) {
+        nodes.push(cloneNode(entry));
+        existingPaths.add(entry.path);
+        changed = true;
+      }
+    }
+    window.localStorage.setItem(TXT_SEED_FLAG_KEY, '1');
+    return changed;
+  } catch {
+    return false;
+  }
 }
 
 function loadFromStorage() {
@@ -749,7 +864,7 @@ function loadFromStorage() {
                 name,
                 path,
                 type: 'file',
-                ext: '.py',
+                ext: getFileExt(name),
                 size: byteSize(content),
                 modified: typeof item.modified === 'string' ? item.modified : nowIso(),
                 content,
@@ -761,7 +876,11 @@ function loadFromStorage() {
           for (const node of clean) {
             byPath.set(node.path, node);
           }
-          return ensureRequiredFolders(Array.from(byPath.values()));
+          const loaded = ensureRequiredFolders(Array.from(byPath.values()));
+          if (seedTeachingTxtSamplesOnce(loaded)) {
+            saveToStorage(loaded);
+          }
+          return loaded;
         }
       }
     }
@@ -770,6 +889,13 @@ function loadFromStorage() {
   }
   const defaults = createDefaultEntries();
   saveToStorage(defaults);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(TXT_SEED_FLAG_KEY, '1');
+    }
+  } catch {
+    // Ignore storage flag errors in fallback mode.
+  }
   return defaults;
 }
 
@@ -935,7 +1061,7 @@ export function writeFile(path, content) {
     name: validatedName,
     path: targetPath,
     type: 'file',
-    ext: '.py',
+    ext: getFileExt(validatedName),
     size: byteSize(text),
     modified: nowIso(),
     content: text,
@@ -946,8 +1072,8 @@ export function writeFile(path, content) {
 }
 
 /**
- * Create a new Python (.py) file inside dirPath. Automatically appends .py when
- * no extension is provided and rejects non-.py extensions.
+ * Create a new Python (.py) or plain text (.txt) file inside dirPath.
+ * Automatically appends .py when no extension is provided and rejects other extensions.
  * @param {string} dirPath
  * @param {string} name
  * @param {string} [content='']
@@ -971,7 +1097,7 @@ export function createFile(dirPath, name, content = '') {
     name: validName,
     path: joinPath(normDir, validName),
     type: 'file',
-    ext: '.py',
+    ext: getFileExt(validName),
     size: byteSize(text),
     modified: nowIso(),
     content: text,
@@ -1014,7 +1140,7 @@ export function createFolder(dirPath, name) {
 }
 
 /**
- * Rename a file or folder. Files keep/enforce the .py extension; system roots cannot be renamed.
+ * Rename a file or folder. Files keep/enforce .py or .txt extension; system roots cannot be renamed.
  * @param {string} path
  * @param {string} newName
  * @returns {object}
@@ -1045,6 +1171,7 @@ export function renameNode(path, newName) {
   const modified = nowIso();
   target.name = validName;
   target.path = newPath;
+  target.ext = target.type === 'file' ? getFileExt(validName) : '';
   target.modified = modified;
 
   if (target.type === 'folder') {
