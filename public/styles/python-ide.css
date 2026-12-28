@@ -1,0 +1,1198 @@
+/* Windows 11 Light Theme Python IDE (scoped to .pyide- / .py-tok-) */
+
+.pyide-root {
+  --pyide-bg: var(--win-surface-solid, #ffffff);
+  --pyide-chrome: var(--win-bg-base, #f3f3f3);
+  --pyide-chrome-soft: #f7f8fa;
+  --pyide-toolbar-bg: #f8f9fa;
+  --pyide-border: var(--win-stroke-strong, #e5e7eb);
+  --pyide-border-strong: #d1d5db;
+  --pyide-ink: var(--win-text, #1b1b1b);
+  --pyide-ink-muted: var(--win-text-sec, #5d5d5d);
+  --pyide-ink-subtle: #9ca3af;
+  --pyide-accent: var(--win-accent, #0067c0);
+  --pyide-accent-hover: var(--win-accent-hover, #005fb8);
+  --pyide-accent-soft: rgba(0, 103, 192, 0.09);
+  --pyide-active-line: rgba(0, 103, 192, 0.055);
+  --pyide-selection: rgba(0, 103, 192, 0.22);
+  --pyide-run: #0f7b0f;
+  --pyide-run-hover: #0b640b;
+  --pyide-run-active: #084d08;
+  --pyide-danger: var(--win-close-hover, #c42b1c);
+  --pyide-danger-soft: #fef2f2;
+  --pyide-warn: #9a6700;
+  --pyide-font-ui: var(--win-font, 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif);
+  --pyide-font-code: var(--win-mono, 'Cascadia Code', 'JetBrains Mono', 'Fira Code', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace);
+
+  /* Python Light+ / PyCharm Light inspired syntax palette */
+  --py-tok-keyword: #0033b3;
+  --py-tok-ctrl: #af00db;
+  --py-tok-string: #067d17;
+  --py-tok-docstring: #0e7a2b;
+  --py-tok-escape: #c2410c;
+  --py-tok-fbrace: #a31515;
+  --py-tok-comment: #6b7280;
+  --py-tok-number: #098658;
+  --py-tok-builtin: #795e26;
+  --py-tok-decorator: #876c00;
+  --py-tok-defname: #00627a;
+  --py-tok-classname: #267f99;
+  --py-tok-call: #005cc5;
+  --py-tok-self: #94558d;
+  --py-tok-operator: #374151;
+  --py-tok-punct: #4b5563;
+
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  container-type: inline-size;
+  container-name: pyide;
+  background: var(--pyide-bg);
+  color: var(--pyide-ink);
+  font-family: var(--pyide-font-ui);
+  font-size: 12.5px;
+  line-height: 1.4;
+  user-select: none;
+  outline: none;
+}
+
+.pyide-root *,
+.pyide-root *::before,
+.pyide-root *::after {
+  box-sizing: border-box;
+}
+
+/* ── Top Action Toolbar ─────────────────────────────────────────── */
+.pyide-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px;
+  background: var(--pyide-toolbar-bg);
+  border-bottom: 1px solid var(--pyide-border);
+  flex-shrink: 0;
+}
+
+.pyide-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pyide-toolbar-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--pyide-border);
+  flex-shrink: 0;
+}
+
+.pyide-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--pyide-ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, transform 80ms ease;
+}
+
+.pyide-btn:hover {
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.06);
+}
+
+.pyide-btn:active {
+  background: rgba(0, 0, 0, 0.08);
+  transform: scale(0.97);
+}
+
+.pyide-btn:focus-visible {
+  outline: 2px solid var(--pyide-accent);
+  outline-offset: -1px;
+}
+
+.pyide-btn.is-active {
+  background: var(--pyide-accent-soft);
+  border-color: rgba(0, 103, 192, 0.22);
+  color: var(--pyide-accent);
+}
+
+.pyide-btn-icon {
+  width: 28px;
+  padding: 0;
+}
+
+.pyide-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.pyide-btn-run {
+  background: var(--pyide-run);
+  color: #ffffff;
+  border-color: rgba(0, 0, 0, 0.08);
+  padding: 0 12px;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 123, 15, 0.18);
+}
+
+.pyide-btn-run:hover {
+  background: var(--pyide-run-hover);
+  border-color: rgba(0, 0, 0, 0.12);
+}
+
+.pyide-btn-run:active {
+  background: var(--pyide-run-active);
+  transform: scale(0.97);
+}
+
+.pyide-btn-kbd {
+  font-size: 10.5px;
+  font-weight: 400;
+  opacity: 0.72;
+  margin-left: 1px;
+}
+
+.pyide-btn-run .pyide-btn-kbd {
+  opacity: 0.85;
+}
+
+.pyide-toolbar-path {
+  font-size: 11.5px;
+  color: var(--pyide-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 6px;
+}
+
+/* ── Workspace Body (Sidebar + Main Column) ─────────────────────── */
+.pyide-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ── Collapsible Mini File Sidebar ──────────────────────────────── */
+.pyide-sidebar {
+  display: flex;
+  flex-direction: column;
+  width: 188px;
+  flex: 0 0 188px;
+  background: var(--pyide-chrome-soft);
+  border-right: 1px solid var(--pyide-border);
+  min-height: 0;
+  overflow: hidden;
+  transition: width 160ms ease, flex-basis 160ms ease, border-color 160ms ease;
+}
+
+.pyide-sidebar.is-collapsed {
+  width: 0;
+  flex-basis: 0;
+  border-right-color: transparent;
+}
+
+.pyide-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pyide-ink-muted);
+  letter-spacing: 0.02em;
+  border-bottom: 1px solid rgba(229, 231, 235, 0.7);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.pyide-sidebar-action {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--pyide-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.pyide-sidebar-action:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--pyide-ink);
+}
+
+.pyide-sidebar-action svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pyide-sidebar-list {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 0 12px;
+}
+
+.pyide-tree-group {
+  margin-bottom: 4px;
+}
+
+.pyide-tree-folder {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  color: var(--pyide-ink-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pyide-tree-folder:hover {
+  background: rgba(0, 0, 0, 0.035);
+  color: var(--pyide-ink);
+}
+
+.pyide-tree-folder svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.pyide-tree-chevron {
+  width: 12px;
+  height: 12px;
+  transition: transform 140ms ease;
+  color: var(--pyide-ink-subtle);
+}
+
+.pyide-tree-group.is-collapsed .pyide-tree-chevron {
+  transform: rotate(-90deg);
+}
+
+.pyide-tree-group.is-collapsed .pyide-tree-files {
+  display: none;
+}
+
+.pyide-tree-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 10px 4px 26px;
+  border: none;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--pyide-ink);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.pyide-tree-file:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.pyide-tree-file.is-active {
+  background: var(--pyide-accent-soft);
+  border-left-color: var(--pyide-accent);
+  color: var(--pyide-accent);
+  font-weight: 500;
+}
+
+.pyide-tree-file svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.pyide-tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.pyide-sidebar-empty {
+  padding: 12px 14px;
+  font-size: 11.5px;
+  color: var(--pyide-ink-subtle);
+}
+
+/* ── Main Editor + Console Column ───────────────────────────────── */
+.pyide-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--pyide-bg);
+}
+
+/* ── Multi-Tab Bar ──────────────────────────────────────────────── */
+.pyide-tabbar {
+  display: flex;
+  align-items: stretch;
+  height: 34px;
+  background: var(--pyide-chrome);
+  border-bottom: 1px solid var(--pyide-border);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+
+.pyide-tabbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pyide-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  max-width: 210px;
+  min-width: 108px;
+  padding: 0 8px 0 11px;
+  border: none;
+  border-right: 1px solid var(--pyide-border);
+  border-top: 2px solid transparent;
+  background: transparent;
+  color: var(--pyide-ink-muted);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+  position: relative;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.pyide-tab:hover {
+  background: #eaecef;
+  color: var(--pyide-ink);
+}
+
+.pyide-tab.is-active {
+  background: var(--pyide-bg);
+  border-top-color: var(--pyide-accent);
+  color: var(--pyide-ink);
+  font-weight: 500;
+  box-shadow: 0 1px 0 var(--pyide-bg);
+}
+
+.pyide-tab svg.pyide-tab-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.pyide-tab-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.pyide-tab-missing {
+  text-decoration: line-through;
+  color: var(--pyide-danger);
+}
+
+.pyide-tab-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.pyide-tab-dirty {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pyide-accent);
+  display: block;
+}
+
+.pyide-tab-close {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--pyide-ink-muted);
+  cursor: pointer;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.pyide-tab-close svg {
+  width: 11px;
+  height: 11px;
+}
+
+.pyide-tab:not(.is-dirty) .pyide-tab-dirty {
+  display: none;
+}
+
+.pyide-tab:not(.is-dirty) .pyide-tab-close,
+.pyide-tab.is-active .pyide-tab-close,
+.pyide-tab:hover .pyide-tab-close,
+.pyide-tab-end:hover .pyide-tab-close {
+  display: inline-flex;
+}
+
+.pyide-tab.is-dirty .pyide-tab-close {
+  display: none;
+}
+
+.pyide-tab.is-dirty:hover .pyide-tab-dirty,
+.pyide-tab.is-dirty .pyide-tab-end:hover .pyide-tab-dirty {
+  display: none;
+}
+
+.pyide-tab.is-dirty:hover .pyide-tab-close,
+.pyide-tab.is-dirty .pyide-tab-end:hover .pyide-tab-close {
+  display: inline-flex;
+}
+
+.pyide-tab-close:hover {
+  background: rgba(0, 0, 0, 0.09);
+  color: var(--pyide-ink);
+}
+
+.pyide-tab-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--pyide-ink-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pyide-tab-add:hover {
+  background: #eaecef;
+  color: var(--pyide-ink);
+}
+
+.pyide-tab-add svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ── Code Editor Overlay ────────────────────────────────────────── */
+.pyide-editor-wrap {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 110px;
+  position: relative;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.pyide-gutter {
+  flex: 0 0 auto;
+  min-width: 48px;
+  background: #f8f9fa;
+  border-right: 1px solid #eaecf0;
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+  position: relative;
+  z-index: 3;
+}
+
+.pyide-gutter-inner {
+  padding: 12px 10px 48px 8px;
+  font-family: var(--pyide-font-code);
+  font-size: 12.5px;
+  line-height: 22px;
+  text-align: right;
+  color: #9ca3af;
+  font-variant-numeric: tabular-nums;
+}
+
+.pyide-gutter-line {
+  height: 22px;
+  line-height: 22px;
+  padding-right: 2px;
+  border-right: 2px solid transparent;
+}
+
+.pyide-gutter-line.is-active {
+  color: #1f2937;
+  font-weight: 600;
+  border-right-color: var(--pyide-accent);
+  padding-right: 4px;
+}
+
+.pyide-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.pyide-active-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22px;
+  background: var(--pyide-active-line);
+  pointer-events: none;
+  z-index: 0;
+  transform: translateY(12px);
+}
+
+/* Exact identical text metrics on BOTH highlighted <pre> and transparent <textarea> */
+.pyide-highlight-layer,
+.pyide-textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  outline: none;
+  font-family: var(--pyide-font-code);
+  font-size: 13.5px;
+  line-height: 22px;
+  letter-spacing: 0px;
+  font-weight: 400;
+  font-style: normal;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+  tab-size: 4;
+  -moz-tab-size: 4;
+  white-space: pre;
+  word-wrap: normal;
+  overflow-wrap: normal;
+  padding: 12px 24px 32px 14px;
+}
+
+.pyide-highlight-layer {
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+  background: transparent;
+  color: var(--pyide-ink);
+  /* Extra scroll runway so highlight layer can always follow textarea past scrollbars */
+  padding-right: 48px;
+  padding-bottom: 56px;
+}
+
+.pyide-highlight-code {
+  display: block;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  white-space: pre;
+}
+
+.pyide-textarea {
+  resize: none;
+  overflow: auto;
+  z-index: 2;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: #1f2937;
+  user-select: text;
+}
+
+.pyide-textarea::selection {
+  background: var(--pyide-selection);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.pyide-textarea::-moz-selection {
+  background: var(--pyide-selection);
+  color: transparent;
+}
+
+/* Scrollbar styling (Windows 11 crisp thin scrollbars) */
+.pyide-textarea::-webkit-scrollbar,
+.pyide-sidebar-list::-webkit-scrollbar,
+.pyide-console-body::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.pyide-textarea::-webkit-scrollbar-track,
+.pyide-sidebar-list::-webkit-scrollbar-track,
+.pyide-console-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pyide-textarea::-webkit-scrollbar-thumb,
+.pyide-sidebar-list::-webkit-scrollbar-thumb,
+.pyide-console-body::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 6px;
+}
+
+.pyide-textarea::-webkit-scrollbar-thumb:hover,
+.pyide-sidebar-list::-webkit-scrollbar-thumb:hover,
+.pyide-console-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.3);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+/* ── Python Syntax Highlighting Tokens ──────────────────────────── */
+.py-tok-keyword {
+  color: var(--py-tok-keyword);
+  font-weight: 500;
+}
+
+.py-tok-ctrl {
+  color: var(--py-tok-ctrl);
+  font-weight: 500;
+}
+
+.py-tok-string {
+  color: var(--py-tok-string);
+}
+
+.py-tok-docstring {
+  color: var(--py-tok-docstring);
+  font-style: italic;
+}
+
+.py-tok-escape {
+  color: var(--py-tok-escape);
+}
+
+.py-tok-fbrace {
+  color: var(--py-tok-fbrace);
+  font-weight: 600;
+}
+
+.py-tok-comment {
+  color: var(--py-tok-comment);
+  font-style: italic;
+}
+
+.py-tok-number {
+  color: var(--py-tok-number);
+}
+
+.py-tok-builtin {
+  color: var(--py-tok-builtin);
+}
+
+.py-tok-decorator {
+  color: var(--py-tok-decorator);
+  font-weight: 500;
+}
+
+.py-tok-defname {
+  color: var(--py-tok-defname);
+  font-weight: 600;
+}
+
+.py-tok-classname {
+  color: var(--py-tok-classname);
+  font-weight: 600;
+}
+
+.py-tok-call {
+  color: var(--py-tok-call);
+}
+
+.py-tok-self {
+  color: var(--py-tok-self);
+  font-style: italic;
+}
+
+.py-tok-operator {
+  color: var(--py-tok-operator);
+}
+
+.py-tok-punct {
+  color: var(--py-tok-punct);
+}
+
+/* ── Console Splitter ───────────────────────────────────────────── */
+.pyide-splitter {
+  height: 5px;
+  flex-shrink: 0;
+  background: transparent;
+  border-top: 1px solid var(--pyide-border);
+  cursor: ns-resize;
+  position: relative;
+  z-index: 5;
+  transition: background 120ms ease;
+}
+
+.pyide-splitter::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 36px;
+  height: 2px;
+  border-radius: 2px;
+  background: #d1d5db;
+  opacity: 0;
+  transition: opacity 120ms ease, background 120ms ease;
+}
+
+.pyide-splitter:hover,
+.pyide-splitter.is-dragging {
+  background: rgba(0, 103, 192, 0.08);
+  border-top-color: var(--pyide-accent);
+}
+
+.pyide-splitter:hover::after,
+.pyide-splitter.is-dragging::after {
+  opacity: 1;
+  background: var(--pyide-accent);
+}
+
+.pyide-splitter.is-hidden {
+  display: none;
+}
+
+/* ── Interactive Output Console ─────────────────────────────────── */
+.pyide-console {
+  display: flex;
+  flex-direction: column;
+  height: 168px;
+  min-height: 84px;
+  flex-shrink: 0;
+  background: #fafafb;
+  overflow: hidden;
+}
+
+.pyide-console.is-collapsed {
+  display: none;
+}
+
+.pyide-console-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px 0 12px;
+  background: #f3f4f6;
+  border-bottom: 1px solid var(--pyide-border);
+  flex-shrink: 0;
+}
+
+.pyide-console-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pyide-console-tab {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pyide-ink);
+  border-bottom: 2px solid var(--pyide-accent);
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 2px;
+  white-space: nowrap;
+}
+
+.pyide-sandbox-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: #4b5563;
+  background: rgba(0, 0, 0, 0.045);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pyide-console-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pyide-console-meta {
+  font-size: 11px;
+  color: var(--pyide-ink-muted);
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.pyide-console-meta.is-ok {
+  color: var(--pyide-run);
+}
+
+.pyide-console-meta.is-err {
+  color: var(--pyide-danger);
+}
+
+.pyide-console-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--pyide-ink-muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+.pyide-console-btn:hover {
+  background: rgba(0, 0, 0, 0.07);
+  color: var(--pyide-ink);
+}
+
+.pyide-console-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pyide-console-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: auto;
+  padding: 8px 14px 12px;
+  font-family: var(--pyide-font-code);
+  font-size: 12.5px;
+  line-height: 1.55;
+  user-select: text;
+  color: var(--pyide-ink);
+}
+
+.pyide-console-empty {
+  color: var(--pyide-ink-subtle);
+  font-family: var(--pyide-font-ui);
+  font-size: 12px;
+  padding: 6px 0;
+}
+
+.pyide-out-block {
+  margin-bottom: 8px;
+}
+
+.pyide-out-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--pyide-font-ui);
+  font-size: 11px;
+  color: var(--pyide-ink-muted);
+  margin-bottom: 4px;
+}
+
+.pyide-out-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.pyide-out-pill.is-ok {
+  background: #e6f4ea;
+  color: var(--pyide-run);
+}
+
+.pyide-out-pill.is-err {
+  background: #fce8e6;
+  color: var(--pyide-danger);
+}
+
+.pyide-out-pill.is-sys {
+  background: #e5e7eb;
+  color: #4b5563;
+}
+
+.pyide-out-stdout {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--pyide-font-code);
+  color: #111827;
+}
+
+.pyide-out-stderr {
+  margin: 2px 0 0;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border-left: 3px solid var(--pyide-danger);
+  background: var(--pyide-danger-soft);
+  color: var(--pyide-danger);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--pyide-font-code);
+}
+
+.pyide-out-system {
+  margin: 2px 0 0;
+  color: var(--pyide-ink-muted);
+  font-family: var(--pyide-font-ui);
+  font-size: 11.5px;
+}
+
+/* ── Bottom Status Bar ──────────────────────────────────────────── */
+.pyide-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 24px;
+  padding: 0 10px 0 0;
+  background: #f3f4f6;
+  border-top: 1px solid var(--pyide-border);
+  font-size: 11.5px;
+  color: var(--pyide-ink-muted);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.pyide-status-left,
+.pyide-status-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.pyide-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  background: var(--pyide-accent);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.pyide-status-badge.is-ok {
+  background: var(--pyide-run);
+}
+
+.pyide-status-badge.is-err {
+  background: var(--pyide-danger);
+}
+
+.pyide-status-badge.is-running {
+  background: #b45309;
+}
+
+.pyide-status-item {
+  font-variant-numeric: tabular-nums;
+}
+
+.pyide-status-saved.is-dirty {
+  color: var(--pyide-warn);
+  font-weight: 500;
+}
+
+/* ── Inline Fluent Dialog (Save As / Confirm Close) ─────────────── */
+.pyide-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.22);
+  backdrop-filter: blur(4px);
+}
+
+.pyide-modal {
+  width: min(390px, 100%);
+  background: #ffffff;
+  border: 1px solid var(--pyide-border);
+  border-radius: 10px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+  padding: 18px 20px 16px;
+  color: var(--pyide-ink);
+}
+
+.pyide-modal-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--pyide-ink);
+}
+
+.pyide-modal-desc {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  color: var(--pyide-ink-muted);
+  line-height: 1.5;
+}
+
+.pyide-field {
+  margin-bottom: 12px;
+}
+
+.pyide-field label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pyide-ink);
+}
+
+.pyide-input,
+.pyide-select {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--pyide-border-strong);
+  border-bottom: 2px solid #9ca3af;
+  border-radius: 5px;
+  background: #ffffff;
+  color: var(--pyide-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 120ms ease;
+}
+
+.pyide-input:focus,
+.pyide-select:focus {
+  border-color: var(--pyide-border-strong);
+  border-bottom-color: var(--pyide-accent);
+}
+
+.pyide-modal-error {
+  min-height: 16px;
+  margin: -4px 0 8px;
+  font-size: 11.5px;
+  color: var(--pyide-danger);
+}
+
+.pyide-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pyide-dialog-btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 5px;
+  border: 1px solid var(--pyide-border-strong);
+  background: #ffffff;
+  color: var(--pyide-ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pyide-dialog-btn:hover {
+  background: #f3f4f6;
+}
+
+.pyide-dialog-btn.is-primary {
+  background: var(--pyide-accent);
+  border-color: var(--pyide-accent);
+  color: #ffffff;
+}
+
+.pyide-dialog-btn.is-primary:hover {
+  background: var(--pyide-accent-hover);
+}
+
+.pyide-dialog-btn.is-danger {
+  color: var(--pyide-danger);
+  border-color: #f3c4bf;
+  background: #fff5f4;
+}
+
+.pyide-dialog-btn.is-danger:hover {
+  background: #fee2e2;
+}
+
+@container pyide (max-width: 680px) {
+  .pyide-sidebar {
+    width: 150px;
+    flex-basis: 150px;
+  }
+
+  .pyide-btn-kbd,
+  .pyide-sandbox-badge,
+  .pyide-toolbar-path {
+    display: none;
+  }
+}

@@ -2,7 +2,7 @@
   "name": "first-web-test",
   "version": "1.0.0",
   "private": true,
-  "description": "A zero-dependency full-stack visitor log & guestbook test app ready for local Node.js, GitHub sync, and Google Cloud Run (Antigravity Apps).",
+  "description": "A zero-dependency Windows 11 Light Mode Web OS Simulator featuring a virtual file system, File Explorer, and light-themed Python IDE, ready for local Node.js and Google Cloud Run.",
   "type": "module",
   "main": "server.js",
   "engines": {

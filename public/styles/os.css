@@ -1,0 +1,1903 @@
+/* Windows 11 Light Mode OS Shell, Desktop, Taskbar, Start Menu, Windows & Flyouts
+ * Motion curves, durations, Acrylic/Mica tokens & hairline strokes follow WinUI 3 spec (#6).
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: var(--win-font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--win-text-primary);
+  background: #dce8f8;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+.win-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ================= Desktop & Wallpaper ================= */
+.win-desktop {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.win-wallpaper {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 68% 62% at 50% 56%, rgba(45, 134, 240, 0.42) 0%, rgba(114, 186, 255, 0.22) 38%, transparent 72%),
+    radial-gradient(ellipse 46% 52% at 42% 48%, rgba(126, 208, 255, 0.55) 0%, transparent 65%),
+    radial-gradient(ellipse 50% 50% at 58% 60%, rgba(154, 146, 250, 0.38) 0%, transparent 64%),
+    linear-gradient(155deg, #f2f7fd 0%, #e4effb 46%, #d9e7f8 100%);
+}
+
+.win-wallpaper-img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  background: url('../assets/wallpaper.png') center / cover no-repeat;
+  transition: opacity var(--win-dur-slow) var(--win-ease-direct-enter), filter var(--win-dur-normal) var(--win-ease-std);
+}
+
+.win-wallpaper-bloom {
+  position: absolute;
+  inset: -10%;
+  z-index: 0;
+  background:
+    radial-gradient(circle at 46% 52%, rgba(0, 120, 212, 0.34), transparent 38%),
+    radial-gradient(circle at 56% 46%, rgba(76, 194, 255, 0.4), transparent 32%),
+    radial-gradient(circle at 52% 62%, rgba(132, 117, 255, 0.28), transparent 36%);
+  filter: blur(42px);
+  pointer-events: none;
+}
+
+.win-dim-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0);
+  transition: background-color var(--win-dur-normal) var(--win-ease-std);
+}
+
+.win-dim-overlay.is-soft-dim {
+  box-shadow: inset 0 0 0 100vmax rgba(255, 224, 178, 0.14);
+}
+
+/* ================= Desktop Icons ================= */
+.win-desktop-icons {
+  position: absolute;
+  top: 12px;
+  left: 10px;
+  bottom: calc(var(--win-taskbar-h) + 12px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.win-desktop-icon {
+  --desk-item-w: 112px;
+  --desk-icon-sz: 48px;
+  pointer-events: auto;
+  width: var(--desk-item-w);
+  padding: 8px 6px 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  cursor: default;
+  outline: none;
+  transition:
+    background-color var(--win-dur-fast) var(--win-ease-std),
+    border-color var(--win-dur-fast) var(--win-ease-std);
+}
+
+.win-desktop[data-icon-size="large"] .win-desktop-icon {
+  --desk-item-w: 128px;
+  --desk-icon-sz: 62px;
+}
+
+.win-desktop[data-icon-size="small"] .win-desktop-icon {
+  --desk-item-w: 100px;
+  --desk-icon-sz: 36px;
+  padding: 6px 4px 5px;
+}
+
+.win-desktop-icon:hover {
+  background: rgba(255, 255, 255, 0.42);
+  border-color: rgba(255, 255, 255, 0.58);
+}
+
+.win-desktop-icon.is-selected {
+  background: rgba(229, 243, 255, 0.65);
+  border-color: rgba(0, 103, 192, 0.44);
+}
+
+.win-desktop-icon.is-selected:hover {
+  background: rgba(214, 236, 255, 0.78);
+  border-color: rgba(0, 103, 192, 0.58);
+}
+
+.win-desktop-icon:focus-visible {
+  box-shadow: 0 0 0 2px rgba(0, 103, 192, 0.65);
+}
+
+.win-desktop-icon:active .win-desktop-icon-art {
+  transform: scale(0.90);
+}
+
+.win-desktop-icon-art {
+  width: var(--desk-icon-sz);
+  height: var(--desk-icon-sz);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.16));
+  transition: transform var(--win-dur-faster) var(--win-ease-direct-enter);
+}
+
+.win-desktop-icon-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.win-desktop-icon-label {
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+  color: rgba(15, 23, 42, 0.92);
+  font-weight: 500;
+  text-shadow: 0 1px 4px rgba(255, 255, 255, 0.92), 0 0 10px rgba(255, 255, 255, 0.75);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.win-desktop.is-dimmed .win-desktop-icon-label {
+  color: #f8fafc;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.68), 0 0 8px rgba(0, 0, 0, 0.45);
+}
+
+/* ================= Marquee Selection ================= */
+.win-marquee {
+  position: absolute;
+  z-index: 3;
+  border: 1px solid rgba(0, 103, 192, 0.85);
+  background: rgba(0, 120, 212, 0.18);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+/* ================= Snap Edge Ghost Preview ================= */
+.win-snap-ghost {
+  position: absolute;
+  z-index: 90;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.36);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.14), inset 0 0 0 1px rgba(0, 103, 192, 0.18);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.96);
+  transition:
+    opacity var(--win-dur-faster) var(--win-ease-fade),
+    transform var(--win-dur-fast) var(--win-ease-direct-enter),
+    top var(--win-dur-normal) var(--win-ease-point),
+    left var(--win-dur-normal) var(--win-ease-point),
+    width var(--win-dur-normal) var(--win-ease-point),
+    height var(--win-dur-normal) var(--win-ease-point);
+}
+
+.win-snap-ghost.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* ================= Window Layer & Windows ================= */
+.win-window-layer {
+  position: absolute;
+  inset: 0 0 var(--win-taskbar-h) 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.win-window {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 380px;
+  min-height: 260px;
+  border-radius: var(--win-radius-window);
+  background: var(--win-bg-window);
+  border: 1px solid var(--win-border-window);
+  box-shadow: var(--win-shadow-window-inactive);
+  pointer-events: auto;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  transition:
+    box-shadow var(--win-dur-fast) var(--win-ease-std),
+    border-color var(--win-dur-fast) var(--win-ease-std);
+}
+
+.win-window.is-focused {
+  box-shadow: var(--win-shadow-window-active);
+  border-color: rgba(0, 0, 0, 0.14);
+}
+
+/* WinUI Direct Enter: transform 220ms cubic-bezier(0,0,0,1), opacity 110ms linear */
+.win-window.is-opening {
+  animation:
+    winWindowOpenScale var(--win-dur-window-open) var(--win-ease-direct-enter) both,
+    winWindowOpenFade 110ms var(--win-ease-fade) both;
+}
+
+/* WinUI Direct Exit: 150ms cubic-bezier(0,0,0,1) scale + fade */
+.win-window.is-closing {
+  animation: winWindowClose var(--win-dur-window-close) var(--win-ease-direct-enter) forwards;
+  pointer-events: none;
+}
+
+/* Minimize toward taskbar anchor: 220ms cubic-bezier(1, 0, 1, 1) */
+.win-window.is-minimizing {
+  transition:
+    transform 220ms var(--win-ease-gentle-exit),
+    opacity 180ms var(--win-ease-fade);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.win-window.is-minimized {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Restore from taskbar anchor: 250ms cubic-bezier(0, 0, 0, 1) */
+.win-window.is-restoring {
+  transition:
+    transform var(--win-dur-normal) var(--win-ease-direct-enter),
+    opacity 110ms var(--win-ease-fade);
+}
+
+/* Maximize / Restore / Snap point-to-point: 250ms cubic-bezier(0.55, 0.55, 0, 1) */
+.win-window.is-geometry-animating {
+  transition:
+    left var(--win-dur-window-geom) var(--win-ease-point),
+    top var(--win-dur-window-geom) var(--win-ease-point),
+    width var(--win-dur-window-geom) var(--win-ease-point),
+    height var(--win-dur-window-geom) var(--win-ease-point),
+    border-radius var(--win-dur-fast) var(--win-ease-std),
+    box-shadow var(--win-dur-fast) var(--win-ease-std);
+}
+
+.win-window.is-maximized {
+  border-radius: 0;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.win-window.is-snapped {
+  border-radius: 0;
+}
+
+.win-window.is-maximized .win-titlebar,
+.win-window.is-maximized .win-window-body,
+.win-window.is-snapped .win-titlebar,
+.win-window.is-snapped .win-window-body {
+  border-radius: 0;
+}
+
+.win-window.is-dragging,
+.win-window.is-resizing {
+  transition: none !important;
+  will-change: left, top, width, height;
+}
+
+.win-window.is-dragging .win-window-body,
+.win-window.is-resizing .win-window-body {
+  pointer-events: none;
+}
+
+@keyframes winWindowOpenScale {
+  from { transform: scale(0.94) translateY(10px); }
+  to { transform: scale(1) translateY(0); }
+}
+
+@keyframes winWindowOpenFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes winWindowClose {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.94) translateY(6px);
+  }
+}
+
+/* Titlebar (no nested backdrop-filter per Chromium Mica guidance) */
+.win-titlebar {
+  position: relative;
+  z-index: 3;
+  height: var(--win-titlebar-h);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--win-titlebar-inactive);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: var(--win-radius-window) var(--win-radius-window) 0 0;
+  overflow: hidden;
+  padding-left: 10px;
+  cursor: default;
+  transition: background-color var(--win-dur-fast) var(--win-ease-std), color var(--win-dur-fast) var(--win-ease-std), border-radius var(--win-dur-fast) var(--win-ease-std);
+}
+
+.win-window.is-focused .win-titlebar {
+  background: var(--win-titlebar-active);
+}
+
+.win-titlebar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  padding-right: 12px;
+}
+
+.win-titlebar-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.win-titlebar-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.win-titlebar-title {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--win-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color var(--win-dur-fast) var(--win-ease-std);
+}
+
+.win-window.is-focused .win-titlebar-title {
+  color: var(--win-text-primary);
+}
+
+.win-titlebar-controls {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  flex-shrink: 0;
+}
+
+.win-ctrl-btn {
+  width: 46px;
+  height: 100%;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: rgba(0, 0, 0, 0.65);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  position: relative;
+  transition: background-color 110ms var(--win-ease-std), color 110ms var(--win-ease-std);
+}
+
+.win-window.is-focused .win-ctrl-btn {
+  color: var(--win-text-primary);
+}
+
+.win-ctrl-btn:hover {
+  background: var(--win-bg-subtle-hover);
+}
+
+.win-ctrl-btn:active {
+  background: var(--win-bg-subtle-active);
+}
+
+.win-ctrl-btn.win-ctrl-close:hover {
+  background: var(--win-danger-hover);
+  color: #ffffff;
+}
+
+.win-ctrl-btn.win-ctrl-close:active {
+  background: var(--win-danger-pressed);
+  color: #ffffff;
+}
+
+.win-ctrl-btn svg {
+  width: 10px;
+  height: 10px;
+  display: block;
+}
+
+.win-window-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--win-bg-content);
+  border-radius: 0 0 var(--win-radius-window) var(--win-radius-window);
+}
+
+/* 8-direction Resize Handles */
+.win-resize-handle {
+  position: absolute;
+  z-index: 6;
+}
+
+.win-window.is-maximized .win-resize-handle {
+  display: none;
+}
+
+.win-resize-n { top: -4px; left: 8px; right: 8px; height: 8px; cursor: ns-resize; }
+.win-resize-s { bottom: -4px; left: 8px; right: 8px; height: 8px; cursor: ns-resize; }
+.win-resize-e { right: -4px; top: 8px; bottom: 8px; width: 8px; cursor: ew-resize; }
+.win-resize-w { left: -4px; top: 8px; bottom: 8px; width: 8px; cursor: ew-resize; }
+.win-resize-ne { top: -4px; right: -4px; width: 12px; height: 12px; cursor: nesw-resize; }
+.win-resize-nw { top: -4px; left: -4px; width: 12px; height: 12px; cursor: nwse-resize; }
+.win-resize-se { bottom: -4px; right: -4px; width: 12px; height: 12px; cursor: nwse-resize; }
+.win-resize-sw { bottom: -4px; left: -4px; width: 12px; height: 12px; cursor: nesw-resize; }
+
+/* ================= Snap Layouts Flyout (#6 spec) ================= */
+.win-snap-flyout {
+  position: fixed;
+  z-index: 950;
+  width: 248px;
+  padding: 10px;
+  border-radius: var(--win-radius-flyout);
+  background: var(--win-acrylic-flyout-bg);
+  backdrop-filter: var(--win-acrylic-blur-flyout);
+  border: 1px solid var(--win-border-default);
+  box-shadow: var(--win-shadow-flyout);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.96);
+  pointer-events: none;
+  transform-origin: top right;
+  transition: opacity var(--win-dur-faster) var(--win-ease-fade);
+}
+
+.win-snap-flyout.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition:
+    opacity var(--win-dur-faster) var(--win-ease-fade),
+    transform var(--win-dur-fast) var(--win-ease-direct-enter);
+}
+
+.win-snap-group {
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  display: grid;
+  gap: 2.5px;
+  border-radius: 4px;
+}
+
+.win-snap-zone {
+  border: 1px solid rgba(0, 0, 0, 0.24);
+  background: rgba(255, 255, 255, 0.72);
+  border-radius: 3px;
+  padding: 0;
+  cursor: pointer;
+  transition:
+    background-color 110ms var(--win-ease-std),
+    border-color 110ms var(--win-ease-std),
+    transform var(--win-dur-faster) var(--win-ease-direct-enter);
+}
+
+.win-snap-zone:hover {
+  background: var(--win-accent);
+  border-color: var(--win-accent);
+}
+
+.win-snap-zone:active {
+  background: var(--win-accent-pressed);
+  transform: scale(0.96);
+}
+
+.win-snap-group-50-50 { grid-template-columns: 1fr 1fr; }
+.win-snap-group-66-34 { grid-template-columns: 2fr 1fr; }
+.win-snap-group-3col { grid-template-columns: 1fr 1fr 1fr; }
+.win-snap-group-left-quad { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.win-snap-group-left-quad .win-snap-zone:first-child { grid-row: 1 / span 2; }
+.win-snap-group-quad { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.win-snap-group-34-66 { grid-template-columns: 1fr 2fr; }
+
+/* ================= Taskbar ================= */
+.win-taskbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 600;
+  height: var(--win-taskbar-h);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 0 0 0 12px;
+  background: var(--win-acrylic-taskbar-bg);
+  backdrop-filter: var(--win-acrylic-blur-taskbar);
+  border-top: 1px solid rgba(255, 255, 255, 0.56);
+  box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.06);
+}
+
+.win-taskbar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+}
+
+.win-taskbar-apps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+}
+
+.win-tb-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color var(--win-dur-fast) var(--win-ease-std),
+    border-color var(--win-dur-fast) var(--win-ease-std),
+    box-shadow var(--win-dur-fast) var(--win-ease-std);
+}
+
+.win-tb-btn:hover {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.win-tb-btn:active {
+  background: rgba(255, 255, 255, 0.36);
+  border-color: rgba(0, 0, 0, 0.06);
+}
+
+.win-tb-btn.is-active-panel,
+.win-tb-btn.is-focused {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(0, 0, 0, 0.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.win-tb-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(0, 103, 192, 0.65);
+}
+
+.win-tb-icon {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  transition: transform 120ms var(--win-ease-std);
+  will-change: transform;
+}
+
+.win-tb-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.win-tb-btn:hover .win-tb-icon {
+  transform: scale(1.04);
+}
+
+.win-tb-btn:active .win-tb-icon {
+  transform: scale(0.86);
+  transition: transform var(--win-dur-faster) var(--win-ease-direct-enter);
+}
+
+/* Windows 11 Start Button 4-pane Tile Squeeze & Elastic Rebound (#6 spec) */
+.win-tb-start:hover {
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.win-tb-start .start-pane {
+  transition: transform var(--win-dur-faster) var(--win-ease-elastic-1), filter var(--win-dur-fast) var(--win-ease-std);
+}
+
+.win-tb-start:hover .start-pane {
+  filter: brightness(1.06);
+}
+
+.win-tb-start:active .win-tb-icon,
+.win-tb-start.is-pressing .win-tb-icon {
+  transform: scale(0.82);
+  transition: transform var(--win-dur-faster) var(--win-ease-elastic-1);
+}
+
+.win-tb-start:active .p-tl,
+.win-tb-start.is-pressing .p-tl { transform: translate(0.5px, 0.5px); }
+.win-tb-start:active .p-tr,
+.win-tb-start.is-pressing .p-tr { transform: translate(-0.5px, 0.5px); }
+.win-tb-start:active .p-bl,
+.win-tb-start.is-pressing .p-bl { transform: translate(0.5px, -0.5px); }
+.win-tb-start:active .p-br,
+.win-tb-start.is-pressing .p-br { transform: translate(-0.5px, -0.5px); }
+
+.win-tb-start.is-popping .win-tb-icon {
+  animation: win11-start-pop var(--win-dur-slow) forwards;
+}
+
+@keyframes win11-start-pop {
+  0% {
+    transform: scale(1);
+    animation-timing-function: var(--win-ease-elastic-1);
+  }
+  30% {
+    transform: scale(0.80);
+    animation-timing-function: var(--win-ease-elastic-2);
+  }
+  68% {
+    transform: scale(1.06);
+    animation-timing-function: var(--win-ease-direct-enter);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Taskbar app minimize bounce down / restore bounce up (#6 spec) */
+.win-tb-btn.is-bouncing-down .win-tb-icon {
+  animation: win11-tb-bounce-down var(--win-dur-normal) var(--win-ease-point);
+}
+
+.win-tb-btn.is-bouncing-up .win-tb-icon,
+.win-tb-btn.is-bouncing .win-tb-icon {
+  animation: win11-tb-bounce-up var(--win-dur-normal) var(--win-ease-point);
+}
+
+@keyframes win11-tb-bounce-down {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  45% { transform: translateY(4px) scaleY(0.92); }
+}
+
+@keyframes win11-tb-bounce-up {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  45% { transform: translateY(-4px) scaleY(1.05); }
+}
+
+/* Taskbar Active Indicator Pill (#6 spec) */
+.win-tb-pill {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 3px;
+  width: 0;
+  border-radius: var(--win-radius-pill);
+  background: var(--win-accent-inactive-pill);
+  opacity: 0;
+  transition:
+    width var(--win-dur-fast) var(--win-ease-point),
+    background-color var(--win-dur-fast) ease,
+    opacity var(--win-dur-faster) var(--win-ease-fade);
+}
+
+.win-tb-btn.is-running .win-tb-pill {
+  width: 6px;
+  opacity: 1;
+}
+
+.win-tb-btn.is-focused .win-tb-pill {
+  width: 16px;
+  background: var(--win-accent-pill);
+  opacity: 1;
+}
+
+.win-tb-btn.is-running:hover:not(.is-focused) .win-tb-pill {
+  width: 10px;
+}
+
+/* System Tray */
+.win-taskbar-tray {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  gap: 2px;
+}
+
+.win-tray-btn {
+  height: 38px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--win-dur-fast) var(--win-ease-std), border-color var(--win-dur-fast) var(--win-ease-std);
+}
+
+.win-tray-btn:hover {
+  background: rgba(255, 255, 255, 0.58);
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+.win-tray-btn.is-active {
+  background: rgba(255, 255, 255, 0.74);
+  border-color: var(--win-border-subtle);
+}
+
+.win-tray-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(0, 103, 192, 0.65);
+}
+
+.win-tray-quick {
+  gap: 7px;
+  padding: 0 10px;
+  color: rgba(0, 0, 0, 0.84);
+}
+
+.win-tray-quick svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.win-tray-clock {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 10px;
+  line-height: 1.22;
+}
+
+.win-clock-time {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--win-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.win-clock-date {
+  font-size: 11px;
+  color: var(--win-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.win-show-desktop {
+  width: 12px;
+  height: 100%;
+  border: 0;
+  border-left: 1px solid transparent;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  margin-left: 2px;
+  transition: background-color var(--win-dur-faster) ease, border-color var(--win-dur-faster) ease;
+}
+
+.win-show-desktop:hover {
+  background: rgba(255, 255, 255, 0.5);
+  border-left-color: rgba(0, 0, 0, 0.14);
+}
+
+/* ================= Start Menu Flyout (#6 spec) ================= */
+.win-start-menu {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--win-taskbar-h) + 12px);
+  z-index: 800;
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(600px, calc(100vh - var(--win-taskbar-h) - 28px));
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--win-radius-flyout);
+  background: var(--win-acrylic-flyout-bg);
+  backdrop-filter: var(--win-acrylic-blur-flyout);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: var(--win-shadow-flyout);
+  overflow: hidden;
+  transform: translate(-50%, 22px) scale(0.985);
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transform-origin: center bottom;
+  transition:
+    transform var(--win-dur-fast) var(--win-ease-gentle-exit),
+    opacity 120ms var(--win-ease-fade),
+    visibility 0ms linear var(--win-dur-fast);
+}
+
+.win-start-menu.is-open {
+  transform: translate(-50%, 0) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+  transition:
+    transform var(--win-dur-normal) var(--win-ease-direct-enter),
+    opacity var(--win-dur-faster) var(--win-ease-fade),
+    visibility 0ms linear 0ms;
+}
+
+.win-start-body {
+  padding: 24px 28px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.win-start-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.win-start-search-icon {
+  position: absolute;
+  left: 14px;
+  width: 15px;
+  height: 15px;
+  color: var(--win-text-secondary);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.win-start-search-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 36px 0 38px;
+  border-radius: 999px;
+  border: 1px solid var(--win-border-subtle);
+  border-bottom: 1.5px solid var(--win-accent);
+  background: rgba(255, 255, 255, 0.90);
+  font-size: 13px;
+  color: var(--win-text-primary);
+  outline: none;
+  transition: background-color 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.win-start-search-input::placeholder {
+  color: var(--win-text-secondary);
+}
+
+.win-start-search-input:focus {
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(0, 103, 192, 0.14);
+}
+
+.win-start-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.win-start-search-clear {
+  position: absolute;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--win-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.win-start-search-clear:hover {
+  background: var(--win-bg-subtle-hover);
+}
+
+.win-start-default-view {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.win-start-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.win-start-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+}
+
+.win-start-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--win-text-primary);
+}
+
+.win-start-section-meta {
+  font-size: 11.5px;
+  color: var(--win-text-tertiary);
+}
+
+.win-start-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--win-border-subtle);
+  background: rgba(255, 255, 255, 0.72);
+  font-size: 11.5px;
+  color: var(--win-text-primary);
+  cursor: pointer;
+  box-shadow: var(--win-card-edge);
+  transition: background-color 120ms ease;
+}
+
+.win-start-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.win-start-pinned-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.win-start-app-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: var(--win-card-edge);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background-color var(--win-dur-fast) var(--win-ease-std),
+    border-color var(--win-dur-fast) var(--win-ease-std),
+    transform var(--win-dur-fast) var(--win-ease-direct-enter),
+    box-shadow var(--win-dur-fast) ease;
+}
+
+.win-start-app-card:hover {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(0, 103, 192, 0.16);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06), var(--win-card-edge);
+  transform: translateY(-1px);
+}
+
+.win-start-app-card:active {
+  transform: scale(0.985);
+}
+
+.win-start-app-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.win-start-app-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.win-start-app-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.win-start-app-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--win-text-primary);
+}
+
+.win-start-app-desc {
+  font-size: 11.5px;
+  color: var(--win-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.win-start-recommended-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.win-start-rec-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.win-start-rec-item:hover {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: var(--win-border-subtle);
+}
+
+.win-start-rec-item:active {
+  background: rgba(255, 255, 255, 0.48);
+}
+
+.win-start-rec-icon {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.win-start-rec-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.win-start-rec-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.win-start-rec-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--win-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.win-start-rec-path {
+  font-size: 11px;
+  color: var(--win-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.win-start-search-view {
+  min-height: 220px;
+}
+
+.win-start-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.win-start-search-group-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--win-text-secondary);
+  padding: 6px 8px 2px;
+}
+
+.win-start-search-empty {
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--win-text-secondary);
+  font-size: 13px;
+}
+
+/* Start Footer */
+.win-start-footer {
+  height: 58px;
+  flex-shrink: 0;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(235, 240, 247, 0.72);
+  border-top: 1px solid var(--win-border-subtle);
+}
+
+.win-start-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px 5px 5px;
+  border-radius: 5px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.win-start-profile:hover {
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.win-start-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2b88d8 0%, #005a9e 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 103, 192, 0.25);
+}
+
+.win-start-profile-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--win-text-primary);
+}
+
+.win-start-power-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--win-text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.win-start-power-btn:hover {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+/* ================= Quick Settings Flyout (#6 spec) ================= */
+.win-quick-settings {
+  position: fixed;
+  right: 12px;
+  bottom: calc(var(--win-taskbar-h) + 12px);
+  z-index: 810;
+  width: 332px;
+  border-radius: var(--win-radius-flyout);
+  background: var(--win-acrylic-flyout-bg);
+  backdrop-filter: var(--win-acrylic-blur-flyout);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: var(--win-shadow-flyout);
+  overflow: hidden;
+  transform: translateY(22px) scale(0.985);
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transform-origin: right bottom;
+  transition:
+    transform var(--win-dur-fast) var(--win-ease-gentle-exit),
+    opacity 120ms var(--win-ease-fade),
+    visibility 0ms linear var(--win-dur-fast);
+}
+
+.win-quick-settings.is-open {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+  transition:
+    transform var(--win-dur-normal) var(--win-ease-direct-enter),
+    opacity var(--win-dur-faster) var(--win-ease-fade),
+    visibility 0ms linear 0ms;
+}
+
+.win-qs-toggles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding: 20px 20px 14px;
+}
+
+.win-qs-tile-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.win-qs-tile {
+  width: 100%;
+  height: 46px;
+  border-radius: 6px;
+  border: 1px solid var(--win-border-subtle);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--win-text-primary);
+  box-shadow: var(--win-card-edge);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.win-qs-tile:hover {
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.win-qs-tile.is-active {
+  background: var(--win-accent);
+  border-color: var(--win-accent);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.win-qs-tile.is-active:hover {
+  background: var(--win-accent-hover);
+}
+
+.win-qs-tile-icon svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.win-qs-tile-label {
+  font-size: 11.5px;
+  color: var(--win-text-primary);
+}
+
+.win-qs-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px 20px 20px;
+}
+
+.win-qs-slider-row {
+  display: grid;
+  grid-template-columns: 20px 1fr 36px;
+  align-items: center;
+  gap: 10px;
+}
+
+.win-qs-slider-icon {
+  color: var(--win-text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.win-qs-slider-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.win-qs-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--win-accent) 0%, var(--win-accent) var(--fill, 100%), rgba(0, 0, 0, 0.2) var(--fill, 100%), rgba(0, 0, 0, 0.2) 100%);
+  outline: none;
+  cursor: pointer;
+}
+
+.win-qs-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--win-accent);
+  border: 3px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transition: transform 120ms ease;
+}
+
+.win-qs-range::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+.win-qs-slider-val {
+  font-size: 11.5px;
+  color: var(--win-text-secondary);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.win-qs-footer {
+  height: 44px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(235, 240, 247, 0.72);
+  border-top: 1px solid var(--win-border-subtle);
+}
+
+.win-qs-battery {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--win-text-secondary);
+}
+
+.win-qs-battery-icon svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.win-qs-footer-btn {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  color: var(--win-accent);
+  cursor: pointer;
+}
+
+.win-qs-footer-btn:hover {
+  background: var(--win-accent-soft);
+}
+
+/* ================= Context Menus / MenuFlyout (#6 spec) ================= */
+.win-context-menu {
+  position: fixed;
+  z-index: 980;
+  min-width: 214px;
+  padding: 5px;
+  border-radius: var(--win-radius-menu);
+  background: var(--win-acrylic-menu-bg);
+  backdrop-filter: var(--win-acrylic-blur-menu);
+  border: 1px solid var(--win-border-default);
+  box-shadow: var(--win-shadow-menu);
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+  visibility: hidden;
+  transform-origin: top left;
+  transition:
+    opacity var(--win-dur-faster) var(--win-ease-fade),
+    visibility 0ms linear var(--win-dur-faster);
+}
+
+.win-context-menu.is-open {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+  visibility: visible;
+  transition:
+    opacity var(--win-dur-faster) var(--win-ease-fade),
+    transform var(--win-dur-normal) var(--win-ease-direct-enter),
+    visibility 0ms linear 0ms;
+}
+
+.win-power-menu {
+  min-width: 176px;
+  transform-origin: bottom right;
+  transform: translateY(8px);
+}
+
+.win-power-menu.is-open {
+  transform: translateY(0);
+}
+
+.win-ctx-item {
+  width: 100%;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 7px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--win-text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 100ms var(--win-ease-std);
+}
+
+.win-ctx-item:hover {
+  background: var(--win-bg-subtle-hover);
+}
+
+.win-ctx-item:active {
+  background: var(--win-bg-subtle-active);
+}
+
+.win-ctx-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.win-ctx-icon {
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--win-text-secondary);
+}
+
+.win-ctx-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.win-ctx-meta {
+  font-size: 11px;
+  color: var(--win-text-tertiary);
+}
+
+.win-ctx-sep {
+  height: 1px;
+  background: var(--win-divider);
+  margin: 4px 8px;
+}
+
+/* ================= Taskbar Window Hover Preview ================= */
+.win-taskbar-preview {
+  position: fixed;
+  bottom: calc(var(--win-taskbar-h) + 10px);
+  left: 50%;
+  z-index: 760;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--win-radius-flyout);
+  background: var(--win-acrylic-tooltip-bg);
+  backdrop-filter: var(--win-acrylic-blur-menu);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: var(--win-shadow-tooltip);
+  transform: translate(-50%, 8px) scale(0.97);
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity var(--win-dur-faster) var(--win-ease-fade),
+    transform var(--win-dur-fast) var(--win-ease-gentle-exit),
+    visibility 0ms linear var(--win-dur-fast);
+}
+
+.win-taskbar-preview.is-open {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+  pointer-events: auto;
+  visibility: visible;
+  transition:
+    opacity var(--win-dur-faster) var(--win-ease-fade),
+    transform var(--win-dur-fast) var(--win-ease-direct-enter),
+    visibility 0ms linear 0ms;
+}
+
+.win-preview-card {
+  width: 176px;
+  padding: 6px;
+  border-radius: 6px;
+  border: 1px solid var(--win-border-subtle);
+  background: rgba(255, 255, 255, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.win-preview-card:hover {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(0, 103, 192, 0.25);
+}
+
+.win-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.win-preview-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.win-preview-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: flex;
+}
+
+.win-preview-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.win-preview-title {
+  font-size: 11.5px;
+  color: var(--win-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.win-preview-close {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--win-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.win-preview-close:hover {
+  background: var(--win-danger-hover);
+  color: #ffffff;
+}
+
+.win-preview-thumb {
+  height: 74px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #f3f6fb 0%, #ffffff 100%);
+  border: 1px solid var(--win-border-subtle);
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.win-preview-bar {
+  height: 6px;
+  border-radius: 2px;
+  background: rgba(0, 103, 192, 0.18);
+  width: 58%;
+}
+
+.win-preview-bar.is-py {
+  background: rgba(56, 126, 184, 0.24);
+}
+
+.win-preview-line {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.win-preview-line.is-short { width: 72%; }
+.win-preview-line.is-mid { width: 88%; }
+
+.win-preview-thumb-label {
+  margin-top: auto;
+  font-size: 10.5px;
+  color: var(--win-text-tertiary);
+}
+
+/* ================= Toast Notifications ================= */
+.win-toast-stack {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--win-taskbar-h) + 14px);
+  z-index: 990;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.win-toast {
+  pointer-events: auto;
+  min-width: 240px;
+  max-width: 340px;
+  padding: 10px 14px;
+  border-radius: var(--win-radius-flyout);
+  background: rgba(252, 253, 255, 0.92);
+  backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid var(--win-border-default);
+  box-shadow: var(--win-shadow-tooltip);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--win-text-primary);
+  animation: winToastIn var(--win-dur-normal) var(--win-ease-direct-enter) forwards;
+}
+
+.win-toast.is-leaving {
+  animation: winToastOut var(--win-dur-fast) var(--win-ease-gentle-exit) forwards;
+}
+
+.win-toast-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--win-accent);
+}
+
+.win-toast.is-success .win-toast-dot { background: var(--win-success); }
+.win-toast.is-warning .win-toast-dot { background: var(--win-warning); }
+.win-toast.is-error .win-toast-dot { background: var(--win-danger); }
+
+.win-toast-msg {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+@keyframes winToastIn {
+  from { opacity: 0; transform: translateX(18px) scale(0.97); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes winToastOut {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(14px) scale(0.97); }
+}
+
+/* ================= Modal Dialog (New Python File) ================= */
+.win-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 995;
+  background: rgba(15, 23, 42, 0.24);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.win-dialog-backdrop[hidden] {
+  display: none;
+}
+
+.win-dialog {
+  width: min(390px, 100%);
+  border-radius: var(--win-radius-flyout);
+  background: rgba(249, 250, 252, 0.96);
+  backdrop-filter: var(--win-acrylic-blur-flyout);
+  border: 1px solid var(--win-border-default);
+  box-shadow: var(--win-shadow-flyout);
+  overflow: hidden;
+  animation:
+    winWindowOpenScale var(--win-dur-window-open) var(--win-ease-direct-enter) both,
+    winWindowOpenFade 110ms var(--win-ease-fade) both;
+}
+
+.win-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 10px;
+}
+
+.win-dialog-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--win-text-primary);
+}
+
+.win-dialog-close {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--win-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.win-dialog-close:hover {
+  background: var(--win-bg-subtle-hover);
+  color: var(--win-text-primary);
+}
+
+.win-dialog-body {
+  padding: 4px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.win-dialog-label {
+  font-size: 12.5px;
+  color: var(--win-text-secondary);
+}
+
+.win-dialog-input {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  border-bottom: 1.5px solid var(--win-accent);
+  background: #ffffff;
+  font-size: 13px;
+  font-family: var(--win-font-mono);
+  outline: none;
+}
+
+.win-dialog-input:focus {
+  box-shadow: 0 0 0 2px rgba(0, 103, 192, 0.15);
+}
+
+.win-dialog-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--win-text-secondary);
+}
+
+.win-dialog-hint code {
+  font-family: var(--win-font-mono);
+  background: rgba(0, 0, 0, 0.05);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.win-dialog-error {
+  font-size: 12px;
+  color: var(--win-danger);
+  background: rgba(196, 43, 28, 0.08);
+  border: 1px solid rgba(196, 43, 28, 0.2);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+.win-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.win-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 4px;
+  border: 1px solid var(--win-border-default);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--win-text-primary);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.win-btn:hover {
+  background: #ffffff;
+}
+
+.win-btn-primary {
+  background: var(--win-accent);
+  border-color: var(--win-accent);
+  color: #ffffff;
+}
+
+.win-btn-primary:hover {
+  background: var(--win-accent-hover);
+  border-color: var(--win-accent-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

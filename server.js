@@ -1,188 +1,152 @@
 import http from 'node:http';
-import crypto from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clearEntries, getStorageInfo, getSummary, recordEntry } from './store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PUBLIC_DIR = path.join(__dirname, 'public');
+const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
-const PORT = Number.parseInt(process.env.PORT || '8080', 10);
-const HOST = process.env.HOST || '0.0.0.0';
-const MAX_BODY_BYTES = 16 * 1024;
+const PARSED_PORT = Number.parseInt(process.env.PORT || '8080', 10);
+const PORT = Number.isInteger(PARSED_PORT) && PARSED_PORT > 0 && PARSED_PORT <= 65535 ? PARSED_PORT : 8080;
+const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 const STARTED_AT = Date.now();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.py': 'text/x-python; charset=utf-8',
 };
 
-function sendJson(res, statusCode, payload) {
-  const body = JSON.stringify(payload);
+const MEDIA_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico', '.woff2']);
+
+let publicRealPathPromise = null;
+
+function getPublicRealPath() {
+  if (!publicRealPathPromise) {
+    publicRealPathPromise = realpath(PUBLIC_DIR);
+  }
+  return publicRealPathPromise;
+}
+
+function sendJson(res, statusCode, payload, headOnly = false) {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8');
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': body.length,
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
   });
-  res.end(body);
+  res.end(headOnly ? undefined : body);
 }
 
-function getClientIp(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.socket?.remoteAddress || 'unknown';
-}
-
-function maskIp(ip) {
-  if (!ip || ip === 'unknown') return '未知';
-  const cleaned = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
-  if (cleaned === '::1') return '::1 (本地)';
-  if (cleaned.includes('.')) {
-    const parts = cleaned.split('.');
-    if (parts.length === 4) {
-      return `${parts[0]}.${parts[1]}.${parts[2]}.***`;
-    }
-  }
-  if (cleaned.includes(':')) {
-    const parts = cleaned.split(':').filter(Boolean);
-    return `${parts.slice(0, 3).join(':')}:****`;
-  }
-  return '***';
-}
-
-function createVisitorTag(ip, userAgent) {
-  const hash = crypto
-    .createHash('sha256')
-    .update(`${ip}|${userAgent || ''}`)
-    .digest('hex');
-  return `V-${hash.slice(0, 8).toUpperCase()}`;
-}
-
-function parseUserAgent(ua = '') {
-  if (!ua) return { browser: '未知客户端', device: '未知' };
-  const lower = ua.toLowerCase();
-
-  let browser = '其他';
-  if (lower.includes('edg/')) browser = 'Edge';
-  else if (lower.includes('chrome/') && !lower.includes('edg/')) browser = 'Chrome';
-  else if (lower.includes('firefox/')) browser = 'Firefox';
-  else if (lower.includes('safari/') && !lower.includes('chrome/')) browser = 'Safari';
-  else if (lower.includes('curl/')) browser = 'curl';
-  else if (lower.includes('powershell') || lower.includes('windows powershell')) browser = 'PowerShell';
-  else if (lower.includes('bot') || lower.includes('spider') || lower.includes('crawl')) browser = 'Bot';
-
-  let os = '未知系统';
-  if (lower.includes('iphone') || lower.includes('ipad')) os = 'iOS';
-  else if (lower.includes('android')) os = 'Android';
-  else if (lower.includes('windows')) os = 'Windows';
-  else if (lower.includes('mac os x') || lower.includes('macintosh')) os = 'macOS';
-  else if (lower.includes('linux')) os = 'Linux';
-
-  const isMobile = /mobile|iphone|android/.test(lower);
-  const device = `${os}${isMobile ? ' · 移动' : ''}`;
-  return { browser, device };
-}
-
-function sanitizeText(value, maxLen) {
-  if (typeof value !== 'string') return '';
-  return value.replace(/\s+/g, ' ').trim().slice(0, maxLen);
-}
-
-function sanitizeReferrer(ref) {
-  if (typeof ref !== 'string' || !ref.trim()) return '直接访问';
-  try {
-    const u = new URL(ref);
-    if (u.protocol === 'http:' || u.protocol === 'https:') {
-      return `${u.origin}${u.pathname}`.slice(0, 120);
-    }
-  } catch {
-    return '直接访问';
-  }
-  return '直接访问';
-}
-
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on('data', (chunk) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(Object.assign(new Error('Request body too large'), { statusCode: 413 }));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      if (chunks.length === 0) {
-        resolve({});
-        return;
-      }
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-      } catch {
-        reject(Object.assign(new Error('Invalid JSON body'), { statusCode: 400 }));
-      }
-    });
-    req.on('error', reject);
+function sendText(res, statusCode, message, headOnly = false) {
+  const body = Buffer.from(message, 'utf8');
+  res.writeHead(statusCode, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Content-Length': body.length,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
   });
+  res.end(headOnly ? undefined : body);
 }
 
-function buildEntry(req, { type = 'visit', pagePath = '/', nickname = '', message = '' } = {}) {
-  const ip = getClientIp(req);
-  const userAgent = String(req.headers['user-agent'] || '');
-  const { browser, device } = parseUserAgent(userAgent);
-  const referrer = sanitizeReferrer(req.headers['referer']);
-
-  return {
-    id: crypto.randomUUID(),
-    type,
-    timestamp: new Date().toISOString(),
-    path: sanitizeText(pagePath, 80) || '/',
-    visitorTag: createVisitorTag(ip, userAgent),
-    maskedIp: maskIp(ip),
-    browser,
-    device,
-    referrer,
-    nickname: sanitizeText(nickname, 32),
-    message: sanitizeText(message, 200),
-  };
+function isWithinBase(baseDir, candidatePath) {
+  const rel = path.relative(baseDir, candidatePath);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-async function serveStatic(req, res, pathname) {
-  const requested = pathname === '/' ? '/index.html' : pathname;
-  const resolved = path.resolve(PUBLIC_DIR, `.${requested}`);
-  if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== PUBLIC_DIR) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Forbidden');
+function getCacheControl(ext) {
+  if (ext === '.html') return 'no-store';
+  if (MEDIA_EXTENSIONS.has(ext)) return 'public, max-age=3600';
+  return 'no-cache';
+}
+
+async function serveStatic(res, rawPathname, headOnly) {
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(rawPathname);
+  } catch {
+    sendText(res, 400, 'Bad Request', headOnly);
+    return;
+  }
+
+  if (decodedPath.includes('\0') || decodedPath.includes('\\')) {
+    sendText(res, 403, 'Forbidden', headOnly);
+    return;
+  }
+
+  const rawSegments = decodedPath.split('/');
+  if (rawSegments.includes('..')) {
+    sendText(res, 403, 'Forbidden', headOnly);
+    return;
+  }
+
+  const normalizedPosix = path.posix.normalize(decodedPath === '/' ? '/index.html' : decodedPath);
+  if (normalizedPosix.split('/').includes('..')) {
+    sendText(res, 403, 'Forbidden', headOnly);
+    return;
+  }
+
+  const relativePath = normalizedPosix.replace(/^\/+/, '');
+  if (!relativePath || relativePath.split('/').some((segment) => segment.startsWith('.'))) {
+    sendText(res, 403, 'Forbidden', headOnly);
+    return;
+  }
+
+  const candidatePath = path.resolve(PUBLIC_DIR, relativePath);
+  if (!isWithinBase(PUBLIC_DIR, candidatePath)) {
+    sendText(res, 403, 'Forbidden', headOnly);
     return;
   }
 
   try {
-    const ext = path.extname(resolved).toLowerCase();
-    const content = await readFile(resolved);
-    res.writeHead(200, {
+    const [publicReal, targetReal] = await Promise.all([getPublicRealPath(), realpath(candidatePath)]);
+    if (!isWithinBase(publicReal, targetReal)) {
+      sendText(res, 403, 'Forbidden', headOnly);
+      return;
+    }
+
+    const fileStat = await stat(targetReal);
+    if (!fileStat.isFile()) {
+      sendText(res, 404, 'Not Found', headOnly);
+      return;
+    }
+
+    const ext = path.extname(targetReal).toLowerCase();
+    const headers = {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=3600',
+      'Content-Length': fileStat.size,
+      'Cache-Control': getCacheControl(ext),
       'X-Content-Type-Options': 'nosniff',
-    });
+    };
+
+    if (headOnly) {
+      res.writeHead(200, headers);
+      res.end();
+      return;
+    }
+
+    const content = await readFile(targetReal);
+    res.writeHead(200, { ...headers, 'Content-Length': content.length });
     res.end(content);
   } catch (err) {
-    if (err.code === 'ENOENT' || err.code === 'EISDIR') {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Not Found');
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR' || err.code === 'EISDIR') {
+      if (normalizedPosix === '/favicon.ico') {
+        res.writeHead(204, { 'Cache-Control': 'public, max-age=3600' });
+        res.end();
+        return;
+      }
+      sendText(res, 404, 'Not Found', headOnly);
       return;
     }
     throw err;
@@ -190,83 +154,55 @@ async function serveStatic(req, res, pathname) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  const { pathname } = url;
+  const method = (req.method || 'GET').toUpperCase();
+  const headOnly = method === 'HEAD';
+
+  let pathname = '/';
+  try {
+    const rawUrl = req.url || '/';
+    const parsedUrl = new URL(rawUrl.startsWith('/') ? `http://localhost${rawUrl}` : rawUrl, 'http://localhost');
+    pathname = parsedUrl.pathname;
+  } catch {
+    sendText(res, 400, 'Bad Request', headOnly);
+    return;
+  }
 
   try {
-    if (pathname === '/api/health' && req.method === 'GET') {
-      return sendJson(res, 200, {
-        status: 'ok',
-        uptimeSeconds: Math.floor((Date.now() - STARTED_AT) / 1000),
-        nodeVersion: process.version,
-        storage: getStorageInfo(),
-        timestamp: new Date().toISOString(),
-      });
-    }
-
-    if (pathname === '/api/visits' && req.method === 'GET') {
-      const summary = await getSummary();
-      return sendJson(res, 200, summary);
-    }
-
-    if (pathname === '/api/visit' && req.method === 'POST') {
-      const body = await readJsonBody(req);
-      const isNote = body.type === 'note';
-      const nickname = sanitizeText(body.nickname, 32);
-      const message = sanitizeText(body.message, 200);
-
-      if (isNote && !message) {
-        return sendJson(res, 400, { error: '请输入留言内容后再提交。' });
-      }
-
-      const entry = buildEntry(req, {
-        type: isNote ? 'note' : 'manual',
-        pagePath: typeof body.path === 'string' ? body.path : '/',
-        nickname: isNote ? nickname || '匿名访客' : '',
-        message: isNote ? message : '手动触发的测试访问',
-      });
-      const summary = await recordEntry(entry);
-      return sendJson(res, 201, summary);
-    }
-
-    if (pathname === '/api/visits' && req.method === 'DELETE') {
-      const summary = await clearEntries();
-      return sendJson(res, 200, summary);
-    }
-
-    if (pathname === '/favicon.ico') {
-      res.writeHead(204);
-      res.end();
+    if (pathname === '/api/health' && (method === 'GET' || headOnly)) {
+      sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          status: 'ok',
+          uptimeSeconds: Math.floor((Date.now() - STARTED_AT) / 1000),
+          nodeVersion: process.version,
+          environment: process.env.K_SERVICE ? 'cloud-run' : 'local',
+          timestamp: new Date().toISOString(),
+        },
+        headOnly
+      );
       return;
     }
 
-    // Record every real GET request to the landing page directly on the backend.
-    if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
-      const isPrefetch =
-        req.headers['purpose'] === 'prefetch' || req.headers['sec-purpose'] === 'prefetch';
-      if (!isPrefetch) {
-        await recordEntry(buildEntry(req, { type: 'visit', pagePath: '/' }));
-      }
-      return await serveStatic(req, res, '/index.html');
+    if (method === 'GET' || headOnly) {
+      await serveStatic(res, pathname, headOnly);
+      return;
     }
 
-    if (req.method === 'GET' || req.method === 'HEAD') {
-      return await serveStatic(req, res, pathname);
-    }
-
-    return sendJson(res, 405, { error: 'Method Not Allowed' });
+    sendJson(res, 405, { error: 'Method Not Allowed' });
   } catch (err) {
-    if (err.statusCode) {
-      return sendJson(res, err.statusCode, { error: err.message });
-    }
     console.error('[server] Unexpected error:', err);
-    return sendJson(res, 500, { error: 'Internal Server Error' });
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: 'Internal Server Error' });
+    } else {
+      res.end();
+    }
   }
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Server listening on http://${HOST}:${PORT}`);
-  console.log(`Storage: ${getStorageInfo().type}`);
+  console.log(`Server listening on http://localhost:${PORT}`);
 });
 
 function shutdown(signal) {
