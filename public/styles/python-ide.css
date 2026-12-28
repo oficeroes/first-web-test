@@ -555,7 +555,7 @@
 }
 
 .pyide-gutter-inner {
-  padding: 12px 10px 48px 8px;
+  padding: 12px 0 48px 0;
   font-family: var(--pyide-font-code);
   font-size: 12.5px;
   line-height: 22px;
@@ -567,7 +567,8 @@
 .pyide-gutter-line {
   height: 22px;
   line-height: 22px;
-  padding-right: 2px;
+  padding-right: 10px;
+  padding-left: 8px;
   border-right: 2px solid transparent;
 }
 
@@ -575,7 +576,6 @@
   color: #1f2937;
   font-weight: 600;
   border-right-color: var(--pyide-accent);
-  padding-right: 4px;
 }
 
 .pyide-stage {
@@ -621,7 +621,7 @@
   white-space: pre;
   word-wrap: normal;
   overflow-wrap: normal;
-  padding: 12px 24px 32px 14px;
+  padding: 12px 24px 32px 2px;
 }
 
 .pyide-highlight-layer {
