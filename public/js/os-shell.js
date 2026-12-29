@@ -327,6 +327,9 @@ export function createOsShell({
     }
   }
 
+  let lastIconTap = { appId: null, time: 0, x: 0, y: 0 };
+  const lastIconLaunchAt = Object.create(null);
+
   function renderDesktopIcons() {
     desktopEl.dataset.iconSize = state.iconSize;
     iconsContainer.innerHTML = '';
@@ -342,6 +345,44 @@ export function createOsShell({
         <span class="win-desktop-icon-label"></span>
       `;
       btn.querySelector('.win-desktop-icon-label').textContent = app.name;
+
+      let touchOrigin = null;
+      btn.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+          touchOrigin = { x: e.clientX, y: e.clientY };
+        }
+      });
+      btn.addEventListener('pointermove', (e) => {
+        if (touchOrigin && Math.hypot(e.clientX - touchOrigin.x, e.clientY - touchOrigin.y) > 14) {
+          touchOrigin = null;
+        }
+      });
+      btn.addEventListener('pointercancel', () => {
+        touchOrigin = null;
+      });
+      btn.addEventListener('pointerup', (e) => {
+        if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+        if (!touchOrigin) return;
+        const distFromDown = Math.hypot(e.clientX - touchOrigin.x, e.clientY - touchOrigin.y);
+        touchOrigin = null;
+        if (distFromDown > 14) return;
+
+        const now = Date.now();
+        const sameApp = lastIconTap.appId === app.id;
+        const dist = Math.hypot(e.clientX - lastIconTap.x, e.clientY - lastIconTap.y);
+        if (sameApp && now - lastIconTap.time <= 420 && dist <= 24) {
+          lastIconTap = { appId: null, time: 0, x: 0, y: 0 };
+          lastIconLaunchAt[app.id] = now;
+          closeOverlays();
+          state.selectedIcons.clear();
+          state.selectedIcons.add(app.id);
+          syncDesktopSelection();
+          triggerTaskbarBounce(app.id, 'up');
+          onLaunchApp(app.id);
+        } else {
+          lastIconTap = { appId: app.id, time: now, x: e.clientX, y: e.clientY };
+        }
+      });
 
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -361,6 +402,7 @@ export function createOsShell({
 
       btn.addEventListener('dblclick', (e) => {
         e.stopPropagation();
+        if (Date.now() - (lastIconLaunchAt[app.id] || 0) < 550) return;
         state.selectedIcons.clear();
         state.selectedIcons.add(app.id);
         syncDesktopSelection();
@@ -409,8 +451,12 @@ export function createOsShell({
         windowManager.toggleAppTaskbar(app.id, () => onLaunchApp(app.id));
       });
 
-      btn.addEventListener('pointerenter', () => schedulePreview(app.id, btn));
-      btn.addEventListener('pointerleave', () => scheduleHidePreview());
+      btn.addEventListener('pointerenter', (e) => {
+        if (e.pointerType === 'mouse') schedulePreview(app.id, btn);
+      });
+      btn.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'mouse') scheduleHidePreview();
+      });
 
       tbAppsContainer.appendChild(btn);
       tbButtons.set(app.id, btn);
@@ -779,8 +825,12 @@ export function createOsShell({
       });
       powerMenu.append(resetItem, reloadItem);
       const r = startPowerBtn.getBoundingClientRect();
-      powerMenu.style.left = `${Math.max(12, Math.round(r.right - 176))}px`;
-      powerMenu.style.top = `${Math.max(12, Math.round(r.top - 86))}px`;
+      const pmW = Math.min(powerMenu.offsetWidth || 176, window.innerWidth - 16);
+      const pmH = powerMenu.offsetHeight || 96;
+      const pmLeft = Math.min(Math.max(8, Math.round(r.right - pmW)), window.innerWidth - pmW - 8);
+      const pmTop = Math.min(Math.max(8, Math.round(r.top - pmH - 6)), window.innerHeight - pmH - 56);
+      powerMenu.style.left = `${pmLeft}px`;
+      powerMenu.style.top = `${pmTop}px`;
     }
     powerMenu.classList.toggle('is-open', open);
     powerMenu.setAttribute('aria-hidden', String(!open));
@@ -861,10 +911,12 @@ export function createOsShell({
       )
     );
 
-    const menuW = 224;
-    const menuH = 236;
+    const menuW = Math.min(contextMenu.offsetWidth || 224, window.innerWidth - 16);
+    const menuH = Math.min(contextMenu.offsetHeight || 256, window.innerHeight - 64);
+    const tbEl = document.getElementById('win-taskbar');
+    const tbH = tbEl ? Math.round(tbEl.getBoundingClientRect().height) : 48;
     const clampedX = Math.min(x, window.innerWidth - menuW - 8);
-    const clampedY = Math.min(y, window.innerHeight - 48 - menuH - 8);
+    const clampedY = Math.min(y, window.innerHeight - tbH - menuH - 8);
     contextMenu.style.left = `${Math.max(8, Math.round(clampedX))}px`;
     contextMenu.style.top = `${Math.max(8, Math.round(clampedY))}px`;
     contextMenu.classList.add('is-open');
@@ -941,13 +993,22 @@ export function createOsShell({
     }
   });
 
-  // Desktop Marquee Selection
+  // Desktop Marquee Selection (mouse/pen) & Long-Press Context Menu (touch/pen)
   let marqueeActive = false;
   let mqStartX = 0;
   let mqStartY = 0;
+  let deskLongPressTimer = null;
+  let deskLongPressOrigin = null;
+  let lastLongPressCtxAt = 0;
+
+  const clearDesktopLongPress = () => {
+    clearTimeout(deskLongPressTimer);
+    deskLongPressTimer = null;
+    deskLongPressOrigin = null;
+  };
 
   desktopEl.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (
       e.target.closest('.win-window') ||
       e.target.closest('.win-desktop-icon') ||
@@ -963,6 +1024,22 @@ export function createOsShell({
     state.selectedIcons.clear();
     syncDesktopSelection();
 
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      if (!e.isPrimary) return;
+      clearDesktopLongPress();
+      const cx = e.clientX;
+      const cy = e.clientY;
+      deskLongPressOrigin = { x: cx, y: cy };
+      deskLongPressTimer = setTimeout(() => {
+        lastLongPressCtxAt = Date.now();
+        openDesktopContextMenu(cx, cy);
+        clearDesktopLongPress();
+      }, 500);
+      if (e.pointerType === 'touch') {
+        return;
+      }
+    }
+
     marqueeActive = true;
     mqStartX = e.clientX;
     mqStartY = e.clientY;
@@ -974,6 +1051,9 @@ export function createOsShell({
   });
 
   window.addEventListener('pointermove', (e) => {
+    if (deskLongPressOrigin && Math.hypot(e.clientX - deskLongPressOrigin.x, e.clientY - deskLongPressOrigin.y) > 10) {
+      clearDesktopLongPress();
+    }
     if (!marqueeActive) return;
     const x1 = Math.min(mqStartX, e.clientX);
     const y1 = Math.min(mqStartY, e.clientY);
@@ -993,11 +1073,15 @@ export function createOsShell({
     syncDesktopSelection();
   });
 
-  window.addEventListener('pointerup', () => {
+  const endDesktopPointer = () => {
+    clearDesktopLongPress();
     if (!marqueeActive) return;
     marqueeActive = false;
     marqueeEl.hidden = true;
-  });
+  };
+
+  window.addEventListener('pointerup', endDesktopPointer);
+  window.addEventListener('pointercancel', endDesktopPointer);
 
   // Desktop Context Menu Trigger
   desktopEl.addEventListener('contextmenu', (e) => {
@@ -1011,6 +1095,7 @@ export function createOsShell({
       return;
     }
     e.preventDefault();
+    if (Date.now() - lastLongPressCtxAt < 700) return;
     openDesktopContextMenu(e.clientX, e.clientY);
   });
 
@@ -1166,6 +1251,7 @@ export function createOsShell({
     resetVisualPrefs,
     destroy: () => {
       clearInterval(clockTimer);
+      clearDesktopLongPress();
     },
   };
 }

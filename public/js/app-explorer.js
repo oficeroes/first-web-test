@@ -213,6 +213,7 @@ function makeIcons(prefix) {
     check: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3L4.8 8.9L9.8 3.2"/></svg>`,
     open: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5H3.8A1.3 1.3 0 0 0 2.5 4.8v7.4A1.3 1.3 0 0 0 3.8 13.5h7.4a1.3 1.3 0 0 0 1.3-1.3V9.5"/><path d="M9.5 2.5h4v4M13.3 2.7L7.5 8.5"/></svg>`,
     link: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 9.2l2.4-2.4M5.7 11.4l-.8.8a2.3 2.3 0 1 1-3.2-3.2l2-2a2.3 2.3 0 0 1 3.2 0M10.3 4.6l.8-.8a2.3 2.3 0 1 1 3.2 3.2l-2 2a2.3 2.3 0 0 1-3.2 0"/></svg>`,
+    menu: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>`,
   };
 }
 
@@ -315,11 +316,45 @@ export function mountExplorer(containerEl, context = {}) {
     openDropdown: null, // 'new' | 'sort' | 'view' | null
     contextMenu: null, // { x, y, targetPath | null }
     modal: null, // { kind: 'new-file'|'new-folder'|'delete', ... }
+    sidebarOpen: false,
     visibleItems: [],
   };
 
   let destroyed = false;
   let pendingEnterPath = null;
+  let suppressClickUntil = 0;
+  let lastTouchActivateAt = 0;
+  let lastLongPressAt = 0;
+
+  const touchTap = {
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    moved: false,
+    targetPath: null,
+    lastTime: 0,
+    lastPath: null,
+    lastX: 0,
+    lastY: 0,
+  };
+
+  const longPress = {
+    timer: null,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    targetPath: null,
+    fired: false,
+  };
+
+  function clearLongPress() {
+    if (longPress.timer !== null) {
+      clearTimeout(longPress.timer);
+      longPress.timer = null;
+    }
+    longPress.pointerId = null;
+    longPress.targetPath = null;
+  }
 
   const getActiveTab = () => state.tabs.find((t) => t.id === state.activeTabId) || state.tabs[0];
   const getCurrentPath = () => getActiveTab().path;
@@ -413,6 +448,7 @@ export function mountExplorer(containerEl, context = {}) {
     }
     state.editingPath = false;
     state.renamingPath = null;
+    state.sidebarOpen = false;
     closeTransientUI();
 
     if (!opts.fromHistory && target !== tab.path) {
@@ -685,6 +721,7 @@ export function mountExplorer(containerEl, context = {}) {
     </div>
     <div class="exp-nav-bar">
       <div class="exp-nav-actions">
+        <button type="button" class="exp-icon-btn exp-sidebar-toggle" data-act="toggle-sidebar" title="导航菜单" aria-label="导航菜单" aria-expanded="false">${icons.menu}</button>
         <button type="button" class="exp-icon-btn" data-act="back" title="后退 (Alt+←)" aria-label="后退">${icons.back}</button>
         <button type="button" class="exp-icon-btn" data-act="forward" title="前进 (Alt+→)" aria-label="前进">${icons.forward}</button>
         <button type="button" class="exp-icon-btn" data-act="up" title="上一级 (Backspace)" aria-label="上一级">${icons.up}</button>
@@ -703,6 +740,7 @@ export function mountExplorer(containerEl, context = {}) {
     </div>
     <div class="exp-command-bar" role="toolbar" aria-label="命令栏"></div>
     <div class="exp-body">
+      <div class="exp-sidebar-backdrop" data-act="close-sidebar" aria-hidden="true"></div>
       <aside class="exp-sidebar" aria-label="导航窗格"></aside>
       <main class="exp-main">
         <div class="exp-search-banner" hidden></div>
@@ -723,6 +761,7 @@ export function mountExplorer(containerEl, context = {}) {
 
   const tabsListEl = rootEl.querySelector('.exp-tabs-list');
   const tabAddBtn = rootEl.querySelector('.exp-tab-add');
+  const sidebarToggleBtn = rootEl.querySelector('.exp-sidebar-toggle');
   const backBtn = rootEl.querySelector('[data-act="back"]');
   const forwardBtn = rootEl.querySelector('[data-act="forward"]');
   const upBtn = rootEl.querySelector('[data-act="up"]');
@@ -735,6 +774,7 @@ export function mountExplorer(containerEl, context = {}) {
   const searchClearBtn = rootEl.querySelector('.exp-search-clear');
   const searchIconEl = rootEl.querySelector('.exp-search-icon');
   const commandBarEl = rootEl.querySelector('.exp-command-bar');
+  const bodyEl = rootEl.querySelector('.exp-body');
   const sidebarEl = rootEl.querySelector('.exp-sidebar');
   const searchBannerEl = rootEl.querySelector('.exp-search-banner');
   const contentScrollEl = rootEl.querySelector('.exp-content-scroll');
@@ -801,35 +841,27 @@ export function mountExplorer(containerEl, context = {}) {
     const sel = state.selectedPath ? getNode(state.selectedPath) : null;
     const isProtected = sel ? PROTECTED_PATHS.has(sel.path) : true;
     const searching = isSearching();
+    const canOpen = Boolean(
+      sel && (
+        sel.type === 'folder' ||
+        sel.ext === '.py' ||
+        sel.ext === '.txt' ||
+        sel.name.toLowerCase().endsWith('.py') ||
+        sel.name.toLowerCase().endsWith('.txt')
+      )
+    );
 
     commandBarEl.innerHTML = `
       <div class="exp-cmd-group">
-        <div class="exp-dropdown-anchor">
-          <button type="button" class="exp-cmd-btn exp-cmd-new ${state.openDropdown === 'new' ? 'is-active' : ''}" data-cmd="toggle-new" ${searching ? 'disabled' : ''}>
-            <span class="exp-cmd-new-circle">+</span>
-            <span>新建</span>
-            <span class="exp-caret">${icons.chevronDown}</span>
-          </button>
-          ${state.openDropdown === 'new' ? `
-            <div class="exp-menu exp-dropdown-menu" role="menu">
-              <button type="button" class="exp-menu-item" role="menuitem" data-cmd="new-file">
-                <span class="exp-menu-item-icon">${icons.pyFile}</span>
-                <span class="exp-menu-item-label">Python 文件 (.py)</span>
-              </button>
-              <button type="button" class="exp-menu-item" role="menuitem" data-cmd="new-txt">
-                <span class="exp-menu-item-icon">${icons.txtFile}</span>
-                <span class="exp-menu-item-label">文本文档 (.txt)</span>
-              </button>
-              <button type="button" class="exp-menu-item" role="menuitem" data-cmd="new-folder">
-                <span class="exp-menu-item-icon">${icons.folder}</span>
-                <span class="exp-menu-item-label">文件夹</span>
-              </button>
-            </div>
-          ` : ''}
-        </div>
+        <button type="button" class="exp-cmd-btn exp-cmd-new ${state.openDropdown === 'new' ? 'is-active' : ''}" data-cmd="toggle-new" aria-haspopup="menu" aria-expanded="${state.openDropdown === 'new'}" ${searching ? 'disabled' : ''}>
+          <span class="exp-cmd-new-circle">+</span>
+          <span>新建</span>
+          <span class="exp-caret">${icons.chevronDown}</span>
+        </button>
       </div>
       <span class="exp-cmd-sep"></span>
       <div class="exp-cmd-group">
+        <button type="button" class="exp-cmd-btn exp-cmd-open" data-cmd="open" title="打开 (Enter)" ${!canOpen ? 'disabled' : ''}>${icons.open}<span>打开</span></button>
         <button type="button" class="exp-cmd-btn" data-cmd="cut" title="剪切 (Ctrl+X)" ${!sel || isProtected ? 'disabled' : ''}>${icons.cut}<span class="exp-cmd-label-hide">剪切</span></button>
         <button type="button" class="exp-cmd-btn" data-cmd="copy" title="复制 (Ctrl+C)" ${!sel ? 'disabled' : ''}>${icons.copy}<span class="exp-cmd-label-hide">复制</span></button>
         <button type="button" class="exp-cmd-btn" data-cmd="paste" title="粘贴 (Ctrl+V)" ${!state.clipboard || searching ? 'disabled' : ''}>${icons.paste}<span class="exp-cmd-label-hide">粘贴</span></button>
@@ -838,50 +870,16 @@ export function mountExplorer(containerEl, context = {}) {
       </div>
       <span class="exp-cmd-sep"></span>
       <div class="exp-cmd-group exp-cmd-group-right">
-        <div class="exp-dropdown-anchor">
-          <button type="button" class="exp-cmd-btn ${state.openDropdown === 'sort' ? 'is-active' : ''}" data-cmd="toggle-sort">
-            ${icons.sort}
-            <span class="exp-cmd-label-hide">排序</span>
-            <span class="exp-caret">${icons.chevronDown}</span>
-          </button>
-          ${state.openDropdown === 'sort' ? `
-            <div class="exp-menu exp-dropdown-menu is-right" role="menu">
-              ${renderSortMenuItem('name', '名称')}
-              ${renderSortMenuItem('modified', '修改日期')}
-              ${renderSortMenuItem('size', '大小')}
-              <div class="exp-menu-sep"></div>
-              <button type="button" class="exp-menu-item" role="menuitem" data-sort-dir="asc">
-                <span class="exp-menu-item-check">${state.sortDir === 'asc' ? icons.check : ''}</span>
-                <span class="exp-menu-item-label">递增</span>
-              </button>
-              <button type="button" class="exp-menu-item" role="menuitem" data-sort-dir="desc">
-                <span class="exp-menu-item-check">${state.sortDir === 'desc' ? icons.check : ''}</span>
-                <span class="exp-menu-item-label">递减</span>
-              </button>
-            </div>
-          ` : ''}
-        </div>
-        <div class="exp-dropdown-anchor">
-          <button type="button" class="exp-cmd-btn ${state.openDropdown === 'view' ? 'is-active' : ''}" data-cmd="toggle-view">
-            ${state.viewMode === 'details' ? icons.viewList : icons.viewGrid}
-            <span class="exp-cmd-label-hide">视图</span>
-            <span class="exp-caret">${icons.chevronDown}</span>
-          </button>
-          ${state.openDropdown === 'view' ? `
-            <div class="exp-menu exp-dropdown-menu is-right" role="menu">
-              <button type="button" class="exp-menu-item" role="menuitem" data-set-view="details">
-                <span class="exp-menu-item-check">${state.viewMode === 'details' ? icons.check : ''}</span>
-                <span class="exp-menu-item-icon">${icons.viewList}</span>
-                <span class="exp-menu-item-label">详细信息</span>
-              </button>
-              <button type="button" class="exp-menu-item" role="menuitem" data-set-view="icons">
-                <span class="exp-menu-item-check">${state.viewMode === 'icons' ? icons.check : ''}</span>
-                <span class="exp-menu-item-icon">${icons.viewGrid}</span>
-                <span class="exp-menu-item-label">大图标</span>
-              </button>
-            </div>
-          ` : ''}
-        </div>
+        <button type="button" class="exp-cmd-btn ${state.openDropdown === 'sort' ? 'is-active' : ''}" data-cmd="toggle-sort" aria-haspopup="menu" aria-expanded="${state.openDropdown === 'sort'}">
+          ${icons.sort}
+          <span class="exp-cmd-label-hide">排序</span>
+          <span class="exp-caret">${icons.chevronDown}</span>
+        </button>
+        <button type="button" class="exp-cmd-btn ${state.openDropdown === 'view' ? 'is-active' : ''}" data-cmd="toggle-view" aria-haspopup="menu" aria-expanded="${state.openDropdown === 'view'}">
+          ${state.viewMode === 'details' ? icons.viewList : icons.viewGrid}
+          <span class="exp-cmd-label-hide">视图</span>
+          <span class="exp-caret">${icons.chevronDown}</span>
+        </button>
       </div>
     `;
   }
@@ -893,6 +891,12 @@ export function mountExplorer(containerEl, context = {}) {
         <span class="exp-menu-item-label">${label}</span>
       </button>
     `;
+  }
+
+  function syncSidebarDrawer() {
+    bodyEl.classList.toggle('is-sidebar-open', state.sidebarOpen);
+    sidebarToggleBtn.setAttribute('aria-expanded', String(state.sidebarOpen));
+    sidebarToggleBtn.classList.toggle('is-active', state.sidebarOpen);
   }
 
   function renderSidebar() {
@@ -921,6 +925,7 @@ export function mountExplorer(containerEl, context = {}) {
         <span class="exp-nav-label">本地磁盘 (C:)</span>
       </button>
     `;
+    syncSidebarDrawer();
   }
 
   function renderContent() {
@@ -1054,6 +1059,77 @@ export function mountExplorer(containerEl, context = {}) {
   }
 
   function renderContextMenu() {
+    if (state.openDropdown && !state.contextMenu) {
+      const btn = commandBarEl.querySelector(`[data-cmd="toggle-${state.openDropdown}"]`);
+      if (!btn) {
+        menuLayerEl.innerHTML = '';
+        return;
+      }
+      let html = '';
+      if (state.openDropdown === 'new') {
+        html = `
+          <button type="button" class="exp-menu-item" role="menuitem" data-cmd="new-file">
+            <span class="exp-menu-item-icon">${icons.pyFile}</span>
+            <span class="exp-menu-item-label">Python 文件 (.py)</span>
+          </button>
+          <button type="button" class="exp-menu-item" role="menuitem" data-cmd="new-txt">
+            <span class="exp-menu-item-icon">${icons.txtFile}</span>
+            <span class="exp-menu-item-label">文本文档 (.txt)</span>
+          </button>
+          <button type="button" class="exp-menu-item" role="menuitem" data-cmd="new-folder">
+            <span class="exp-menu-item-icon">${icons.folder}</span>
+            <span class="exp-menu-item-label">文件夹</span>
+          </button>
+        `;
+      } else if (state.openDropdown === 'sort') {
+        html = `
+          ${renderSortMenuItem('name', '名称')}
+          ${renderSortMenuItem('modified', '修改日期')}
+          ${renderSortMenuItem('size', '大小')}
+          <div class="exp-menu-sep"></div>
+          <button type="button" class="exp-menu-item" role="menuitem" data-sort-dir="asc">
+            <span class="exp-menu-item-check">${state.sortDir === 'asc' ? icons.check : ''}</span>
+            <span class="exp-menu-item-label">递增</span>
+          </button>
+          <button type="button" class="exp-menu-item" role="menuitem" data-sort-dir="desc">
+            <span class="exp-menu-item-check">${state.sortDir === 'desc' ? icons.check : ''}</span>
+            <span class="exp-menu-item-label">递减</span>
+          </button>
+        `;
+      } else if (state.openDropdown === 'view') {
+        html = `
+          <button type="button" class="exp-menu-item" role="menuitem" data-set-view="details">
+            <span class="exp-menu-item-check">${state.viewMode === 'details' ? icons.check : ''}</span>
+            <span class="exp-menu-item-icon">${icons.viewList}</span>
+            <span class="exp-menu-item-label">详细信息</span>
+          </button>
+          <button type="button" class="exp-menu-item" role="menuitem" data-set-view="icons">
+            <span class="exp-menu-item-check">${state.viewMode === 'icons' ? icons.check : ''}</span>
+            <span class="exp-menu-item-icon">${icons.viewGrid}</span>
+            <span class="exp-menu-item-label">大图标</span>
+          </button>
+        `;
+      }
+
+      const rootBounds = rootEl.getBoundingClientRect();
+      const btnBounds = btn.getBoundingClientRect();
+      const alignRight = state.openDropdown === 'sort' || state.openDropdown === 'view';
+      const initialX = alignRight ? btnBounds.right - rootBounds.left : btnBounds.left - rootBounds.left;
+      const initialY = btnBounds.bottom - rootBounds.top + 4;
+      menuLayerEl.innerHTML = `<div class="exp-menu" role="menu" style="left:${initialX}px;top:${initialY}px;">${html}</div>`;
+      const menuEl = menuLayerEl.querySelector('.exp-menu');
+      if (menuEl) {
+        const mw = menuEl.offsetWidth;
+        const mh = menuEl.offsetHeight;
+        const desiredX = alignRight ? initialX - mw : initialX;
+        const clampedX = Math.max(6, Math.min(desiredX, rootBounds.width - mw - 6));
+        const clampedY = Math.max(6, Math.min(initialY, rootBounds.height - mh - 6));
+        menuEl.style.left = `${clampedX}px`;
+        menuEl.style.top = `${clampedY}px`;
+      }
+      return;
+    }
+
     if (!state.contextMenu) {
       menuLayerEl.innerHTML = '';
       return;
@@ -1293,6 +1369,11 @@ export function mountExplorer(containerEl, context = {}) {
       case 'new-folder':
         openNewModal('new-folder');
         break;
+      case 'open':
+        if (state.selectedPath) {
+          activateNode(getNode(state.selectedPath));
+        }
+        break;
       case 'cut':
         setClipboard('cut', state.selectedPath);
         break;
@@ -1383,6 +1464,11 @@ export function mountExplorer(containerEl, context = {}) {
 
   // Event listeners
   const onRootClick = (e) => {
+    if (Date.now() < suppressClickUntil && !e.target.closest('.exp-menu')) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const target = e.target;
 
     // Close tab / select tab
@@ -1418,7 +1504,16 @@ export function mountExplorer(containerEl, context = {}) {
     const actEl = target.closest('[data-act]');
     if (actEl) {
       const act = actEl.dataset.act;
-      if (act === 'back') goBack();
+      if (act === 'toggle-sidebar') {
+        state.sidebarOpen = !state.sidebarOpen;
+        closeTransientUI();
+        renderCommandBar();
+        renderContextMenu();
+        syncSidebarDrawer();
+      } else if (act === 'close-sidebar') {
+        state.sidebarOpen = false;
+        syncSidebarDrawer();
+      } else if (act === 'back') goBack();
       else if (act === 'forward') goForward();
       else if (act === 'up') goUp();
       else if (act === 'refresh') render();
@@ -1490,6 +1585,10 @@ export function mountExplorer(containerEl, context = {}) {
     const cmdBtn = target.closest('[data-cmd]');
     if (cmdBtn && !cmdBtn.disabled) {
       e.stopPropagation();
+      if (state.sidebarOpen) {
+        state.sidebarOpen = false;
+        syncSidebarDrawer();
+      }
       handleCommand(cmdBtn.dataset.cmd);
       return;
     }
@@ -1585,6 +1684,7 @@ export function mountExplorer(containerEl, context = {}) {
   };
 
   const onRootDblClick = (e) => {
+    if (Date.now() - lastTouchActivateAt < 450 || Date.now() < suppressClickUntil) return;
     if (e.target.closest('.exp-rename-input')) return;
     const itemEl = e.target.closest('[data-node-path]');
     if (!itemEl) return;
@@ -1599,6 +1699,11 @@ export function mountExplorer(containerEl, context = {}) {
     if (!insideContent || e.target.closest('.exp-details-header')) return;
     e.preventDefault();
     e.stopPropagation();
+
+    // Suppress duplicate native contextmenu right after our touch long-press fired.
+    if (longPress.fired || Date.now() - lastLongPressAt < 700) {
+      return;
+    }
 
     const itemEl = e.target.closest('[data-node-path]');
     const bounds = rootEl.getBoundingClientRect();
@@ -1619,6 +1724,141 @@ export function mountExplorer(containerEl, context = {}) {
     }
     updateSelectionDOM();
     renderContextMenu();
+  };
+
+  const onContentPointerDown = (e) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    if (!e.isPrimary || state.modal || state.contextMenu || state.openDropdown) return;
+    if (e.target.closest('.exp-rename-input') || e.target.closest('.exp-details-header')) return;
+
+    const itemEl = e.target.closest('[data-node-path]');
+    const targetPath = itemEl ? itemEl.dataset.nodePath : null;
+
+    touchTap.pointerId = e.pointerId;
+    touchTap.startX = e.clientX;
+    touchTap.startY = e.clientY;
+    touchTap.moved = false;
+    touchTap.targetPath = targetPath;
+
+    clearLongPress();
+    longPress.pointerId = e.pointerId;
+    longPress.startX = e.clientX;
+    longPress.startY = e.clientY;
+    longPress.targetPath = targetPath;
+    longPress.fired = false;
+    longPress.timer = setTimeout(() => {
+      longPress.timer = null;
+      if (destroyed || state.modal) return;
+      longPress.fired = true;
+      lastLongPressAt = Date.now();
+      suppressClickUntil = lastLongPressAt + 600;
+      const bounds = rootEl.getBoundingClientRect();
+      state.openDropdown = null;
+      if (targetPath) {
+        state.selectedPath = targetPath;
+      }
+      state.contextMenu = {
+        x: longPress.startX - bounds.left,
+        y: longPress.startY - bounds.top,
+        targetPath,
+      };
+      updateSelectionDOM();
+      renderContextMenu();
+    }, 500);
+  };
+
+  const onContentPointerMove = (e) => {
+    if (touchTap.pointerId !== e.pointerId) return;
+    const dist = Math.hypot(e.clientX - touchTap.startX, e.clientY - touchTap.startY);
+    if (dist > 10) {
+      touchTap.moved = true;
+      clearLongPress();
+    }
+  };
+
+  const onContentPointerUp = (e) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+    if (touchTap.pointerId !== e.pointerId) return;
+
+    const wasLongPress = longPress.fired;
+    const moved = touchTap.moved;
+    const targetPath = touchTap.targetPath;
+    clearLongPress();
+    touchTap.pointerId = null;
+    longPress.fired = false;
+
+    if (wasLongPress) {
+      suppressClickUntil = Date.now() + 360;
+      touchTap.lastTime = 0;
+      touchTap.lastPath = null;
+      return;
+    }
+
+    if (moved) {
+      touchTap.lastTime = 0;
+      touchTap.lastPath = null;
+      return;
+    }
+
+    if (!targetPath || state.modal || state.renamingPath) {
+      touchTap.lastTime = 0;
+      touchTap.lastPath = null;
+      return;
+    }
+
+    // If a context menu or dropdown is open, let the tap dismiss it cleanly without opening a file.
+    if (state.contextMenu || state.openDropdown) {
+      touchTap.lastTime = 0;
+      touchTap.lastPath = null;
+      return;
+    }
+
+    const now = Date.now();
+    const isDoubleTap =
+      touchTap.lastPath === targetPath &&
+      now - touchTap.lastTime <= 420 &&
+      Math.hypot(e.clientX - touchTap.lastX, e.clientY - touchTap.lastY) <= 24;
+
+    if (isDoubleTap) {
+      touchTap.lastTime = 0;
+      touchTap.lastPath = null;
+      lastTouchActivateAt = now;
+      suppressClickUntil = now + 260;
+      const node = getNode(targetPath);
+      if (node) {
+        activateNode(node);
+      }
+      return;
+    }
+
+    touchTap.lastTime = now;
+    touchTap.lastPath = targetPath;
+    touchTap.lastX = e.clientX;
+    touchTap.lastY = e.clientY;
+  };
+
+  const onContentPointerCancel = () => {
+    clearLongPress();
+    longPress.fired = false;
+    touchTap.pointerId = null;
+    touchTap.moved = true;
+    touchTap.lastTime = 0;
+    touchTap.lastPath = null;
+  };
+
+  const onContentScroll = () => {
+    if (touchTap.pointerId !== null) {
+      touchTap.moved = true;
+    }
+    clearLongPress();
+  };
+
+  const onCommandBarScroll = () => {
+    if (state.openDropdown) {
+      state.openDropdown = null;
+      renderCommandBar();
+      renderContextMenu();
+    }
   };
 
   const onRootKeyDown = (e) => {
@@ -1691,6 +1931,10 @@ export function mountExplorer(containerEl, context = {}) {
         closeTransientUI();
         renderCommandBar();
         renderContextMenu();
+      } else if (state.sidebarOpen) {
+        e.preventDefault();
+        state.sidebarOpen = false;
+        syncSidebarDrawer();
       } else if (isSearching()) {
         e.preventDefault();
         state.searchQuery = '';
@@ -1867,6 +2111,12 @@ export function mountExplorer(containerEl, context = {}) {
   rootEl.addEventListener('keyup', onRootKeyUp);
   rootEl.addEventListener('blur', onRootBlur);
   rootEl.addEventListener('focusout', onFocusOut);
+  contentScrollEl.addEventListener('pointerdown', onContentPointerDown);
+  contentScrollEl.addEventListener('pointermove', onContentPointerMove);
+  contentScrollEl.addEventListener('pointerup', onContentPointerUp);
+  contentScrollEl.addEventListener('pointercancel', onContentPointerCancel);
+  contentScrollEl.addEventListener('scroll', onContentScroll, { passive: true });
+  commandBarEl.addEventListener('scroll', onCommandBarScroll, { passive: true });
   addressInputEl.addEventListener('blur', onAddressBlur);
   searchInputEl.addEventListener('input', onSearchInput);
   document.addEventListener('pointerdown', onDocumentPointerDown);
@@ -1888,6 +2138,7 @@ export function mountExplorer(containerEl, context = {}) {
       if (destroyed) return;
       destroyed = true;
       pendingEnterPath = null;
+      clearLongPress();
       rootEl.removeEventListener('click', onRootClick);
       rootEl.removeEventListener('dblclick', onRootDblClick);
       rootEl.removeEventListener('contextmenu', onContextMenu);
@@ -1895,6 +2146,12 @@ export function mountExplorer(containerEl, context = {}) {
       rootEl.removeEventListener('keyup', onRootKeyUp);
       rootEl.removeEventListener('blur', onRootBlur);
       rootEl.removeEventListener('focusout', onFocusOut);
+      contentScrollEl.removeEventListener('pointerdown', onContentPointerDown);
+      contentScrollEl.removeEventListener('pointermove', onContentPointerMove);
+      contentScrollEl.removeEventListener('pointerup', onContentPointerUp);
+      contentScrollEl.removeEventListener('pointercancel', onContentPointerCancel);
+      contentScrollEl.removeEventListener('scroll', onContentScroll);
+      commandBarEl.removeEventListener('scroll', onCommandBarScroll);
       addressInputEl.removeEventListener('blur', onAddressBlur);
       searchInputEl.removeEventListener('input', onSearchInput);
       document.removeEventListener('pointerdown', onDocumentPointerDown);

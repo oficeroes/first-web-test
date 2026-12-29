@@ -3965,10 +3965,14 @@ export function mountPythonIDE(containerEl, context = {}) {
       <aside class="pyide-sidebar" data-role="sidebar" aria-label="项目文件列表">
         <div class="pyide-sidebar-header">
           <span>项目文件</span>
-          <button type="button" class="pyide-sidebar-action" data-act="refresh-tree" title="刷新文件列表" aria-label="刷新文件列表">${icons.refresh}</button>
+          <div class="pyide-sidebar-actions">
+            <button type="button" class="pyide-sidebar-action" data-act="refresh-tree" title="刷新文件列表" aria-label="刷新文件列表">${icons.refresh}</button>
+            <button type="button" class="pyide-sidebar-action pyide-sidebar-close" data-act="close-sidebar" title="关闭侧边栏" aria-label="关闭侧边栏">${icons.close}</button>
+          </div>
         </div>
         <div class="pyide-sidebar-list" data-role="tree"></div>
       </aside>
+      <div class="pyide-sidebar-backdrop" data-role="sidebar-backdrop" aria-hidden="true"></div>
 
       <div class="pyide-main">
         <div class="pyide-tabbar" data-role="tabbar" role="tablist" aria-label="已打开的 Python 文件"></div>
@@ -3991,6 +3995,21 @@ export function mountPythonIDE(containerEl, context = {}) {
               wrap="off"
             ></textarea>
           </div>
+        </div>
+
+        <div class="pyide-quickkeys" data-role="quickkeys" role="toolbar" aria-label="快捷输入键">
+          <button type="button" class="pyide-qkey" data-qkey="tab" title="缩进 4 空格">Tab</button>
+          <button type="button" class="pyide-qkey" data-qkey="untab" title="取消缩进" aria-label="取消缩进">⇤</button>
+          <button type="button" class="pyide-qkey" data-qkey-py="1" data-insert=":">:</button>
+          <button type="button" class="pyide-qkey" data-qkey-py="1" data-insert="(">(</button>
+          <button type="button" class="pyide-qkey" data-qkey-py="1" data-insert=")">)</button>
+          <button type="button" class="pyide-qkey" data-qkey-py="1" data-insert="[">[</button>
+          <button type="button" class="pyide-qkey" data-qkey-py="1" data-insert="]">]</button>
+          <button type="button" class="pyide-qkey" data-qkey-py="1" data-insert="&quot;">&quot;</button>
+          <button type="button" class="pyide-qkey" data-qkey-py="1" data-insert="&#39;">&#39;</button>
+          <button type="button" class="pyide-qkey" data-qkey-py="1" data-insert="=">=</button>
+          <button type="button" class="pyide-qkey" data-qkey-py="1" data-insert="#">#</button>
+          <button type="button" class="pyide-qkey pyide-qkey-dismiss" data-qkey="dismiss">收起键盘</button>
         </div>
 
         <div class="pyide-splitter" data-role="splitter" role="separator" aria-orientation="horizontal" title="拖动调整终端高度"></div>
@@ -4021,8 +4040,8 @@ export function mountPythonIDE(containerEl, context = {}) {
       </div>
       <div class="pyide-status-right">
         <span class="pyide-status-item" data-role="status-pos">行 1, 列 1</span>
-        <span class="pyide-status-item">缩进: 4 空格</span>
-        <span class="pyide-status-item">UTF-8</span>
+        <span class="pyide-status-item pyide-status-extra">缩进: 4 空格</span>
+        <span class="pyide-status-item pyide-status-extra">UTF-8</span>
         <span class="pyide-status-item" data-role="status-lang">Python 3.12</span>
       </div>
     </div>
@@ -4033,6 +4052,7 @@ export function mountPythonIDE(containerEl, context = {}) {
 
   const refs = {
     sidebar: root.querySelector('[data-role="sidebar"]'),
+    sidebarBackdrop: root.querySelector('[data-role="sidebar-backdrop"]'),
     tree: root.querySelector('[data-role="tree"]'),
     tabbar: root.querySelector('[data-role="tabbar"]'),
     activePath: root.querySelector('[data-role="active-path"]'),
@@ -4042,6 +4062,7 @@ export function mountPythonIDE(containerEl, context = {}) {
     highlightPre: root.querySelector('[data-role="highlight-pre"]'),
     highlightCode: root.querySelector('[data-role="highlight-code"]'),
     textarea: root.querySelector('[data-role="textarea"]'),
+    quickkeys: root.querySelector('[data-role="quickkeys"]'),
     splitter: root.querySelector('[data-role="splitter"]'),
     console: root.querySelector('[data-role="console"]'),
     consoleBody: root.querySelector('[data-role="console-body"]'),
@@ -4189,6 +4210,28 @@ export function mountPythonIDE(containerEl, context = {}) {
     };
   }
 
+  let editorMetrics = { lineHeight: LINE_HEIGHT_PX, padTop: EDITOR_PAD_TOP_PX };
+
+  function refreshEditorMetrics() {
+    const taStyle = getComputedStyle(refs.textarea);
+    const parsedLh = parseFloat(taStyle.lineHeight);
+    const parsedPt = parseFloat(taStyle.paddingTop);
+    editorMetrics = {
+      lineHeight: Number.isFinite(parsedLh) && parsedLh > 0 ? parsedLh : LINE_HEIGHT_PX,
+      padTop: Number.isFinite(parsedPt) && parsedPt >= 0 ? parsedPt : EDITOR_PAD_TOP_PX,
+    };
+  }
+
+  function isCompactLayout() {
+    const width = root.getBoundingClientRect().width || containerEl.clientWidth || window.innerWidth || 1024;
+    return width <= 680;
+  }
+
+  function updateSidebarBackdrop() {
+    if (!refs.sidebarBackdrop) return;
+    refs.sidebarBackdrop.classList.toggle('is-visible', state.sidebarOpen && isCompactLayout());
+  }
+
   function updateGutterAndActiveLine() {
     const val = refs.textarea.value;
     const lineCount = val.split('\n').length;
@@ -4203,7 +4246,7 @@ export function mountPythonIDE(containerEl, context = {}) {
     const digits = Math.max(2, String(lineCount).length);
     refs.gutter.style.minWidth = `${Math.max(46, digits * 9 + 24)}px`;
 
-    const y = EDITOR_PAD_TOP_PX + (line - 1) * LINE_HEIGHT_PX - refs.textarea.scrollTop;
+    const y = editorMetrics.padTop + (line - 1) * editorMetrics.lineHeight - refs.textarea.scrollTop;
     refs.activeLine.style.transform = `translateY(${y}px)`;
 
     refs.statusPos.textContent = `行 ${line}, 列 ${col}`;
@@ -4217,7 +4260,7 @@ export function mountPythonIDE(containerEl, context = {}) {
     refs.gutter.scrollTop = top;
 
     const { line } = getCursorLineCol();
-    const y = EDITOR_PAD_TOP_PX + (line - 1) * LINE_HEIGHT_PX - top;
+    const y = editorMetrics.padTop + (line - 1) * editorMetrics.lineHeight - top;
     refs.activeLine.style.transform = `translateY(${y}px)`;
   }
 
@@ -4235,10 +4278,12 @@ export function mountPythonIDE(containerEl, context = {}) {
 
   function updateStatusBar() {
     const active = getActiveTab();
+    const isText = Boolean(active && isTextFilePath(active.path || active.title));
+    if (refs.quickkeys) {
+      refs.quickkeys.classList.toggle('is-text-mode', isText);
+    }
     if (refs.statusLang) {
-      refs.statusLang.textContent = active && isTextFilePath(active.path || active.title)
-        ? '纯文本 (.txt)'
-        : 'Python 3.12';
+      refs.statusLang.textContent = isText ? '纯文本 (.txt)' : 'Python 3.12';
     }
     refs.statusBadge.textContent = state.statusText;
     refs.statusBadge.className = 'pyide-status-badge' + (
@@ -4362,12 +4407,16 @@ export function mountPythonIDE(containerEl, context = {}) {
     state.sidebarOpen = Boolean(open);
     refs.sidebar.classList.toggle('is-collapsed', !state.sidebarOpen);
     refs.btnSidebar.classList.toggle('is-active', state.sidebarOpen);
+    updateSidebarBackdrop();
   }
 
   // ── Core Public IDE Operations ──────────────────────────────────
 
   function openFile(filePath) {
     if (!filePath) return;
+    if (isCompactLayout() && state.sidebarOpen) {
+      setSidebarOpen(false);
+    }
     const existing = state.tabs.find((t) => t.path === filePath);
     if (existing) {
       if (state.activeTabId === existing.id) {
@@ -4891,10 +4940,35 @@ export function mountPythonIDE(containerEl, context = {}) {
   }
 
   function handleRootClick(e) {
+    if (e.target === refs.sidebarBackdrop) {
+      setSidebarOpen(false);
+      return;
+    }
+
+    const qkeyBtn = e.target.closest('.pyide-qkey');
+    if (qkeyBtn) {
+      const action = qkeyBtn.dataset.qkey;
+      if (action === 'tab') {
+        handleTabIndent(false);
+      } else if (action === 'untab') {
+        handleTabIndent(true);
+      } else if (action === 'dismiss') {
+        cancelPendingFocus();
+        refs.textarea.blur();
+      } else if (qkeyBtn.dataset.insert !== undefined) {
+        const ch = qkeyBtn.dataset.insert;
+        const start = refs.textarea.selectionStart || 0;
+        const end = refs.textarea.selectionEnd || 0;
+        replaceRangePreserveUndo(start, end, ch, start + ch.length, start + ch.length);
+      }
+      return;
+    }
+
     const actBtn = e.target.closest('[data-act]');
     if (actBtn && !actBtn.closest('.pyide-modal-backdrop')) {
       const act = actBtn.dataset.act;
       if (act === 'toggle-sidebar') setSidebarOpen(!state.sidebarOpen);
+      else if (act === 'close-sidebar') setSidebarOpen(false);
       else if (act === 'new') newFile();
       else if (act === 'open') {
         const active = getActiveTab();
@@ -4932,6 +5006,13 @@ export function mountPythonIDE(containerEl, context = {}) {
     const fileBtn = e.target.closest('[data-file-path]');
     if (fileBtn) {
       openFile(fileBtn.dataset.filePath);
+    }
+  }
+
+  function handleQuickKeyPointerDown(e) {
+    if (e.target.closest('.pyide-qkey')) {
+      // Keep textarea focused so mobile soft keyboard never flickers on symbol taps
+      e.preventDefault();
     }
   }
 
@@ -4990,35 +5071,91 @@ export function mountPythonIDE(containerEl, context = {}) {
     if (changedActive) updateStatusBar();
   }
 
-  // Console Splitter Drag
+  // Console Splitter Drag (with pointer capture for smooth touch dragging)
   let dragState = null;
   function handleSplitterDown(e) {
     if (!state.consoleOpen) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     dragState = {
+      pointerId: e.pointerId,
       startY: e.clientY,
       startHeight: refs.console.getBoundingClientRect().height,
     };
+    try {
+      if (typeof refs.splitter.setPointerCapture === 'function' && e.pointerId !== undefined) {
+        refs.splitter.setPointerCapture(e.pointerId);
+      }
+    } catch {
+      /* ignore */
+    }
     refs.splitter.classList.add('is-dragging');
     document.body.style.cursor = 'ns-resize';
   }
 
+  function clampConsoleHeight(height) {
+    const rootH = root.getBoundingClientRect().height || 520;
+    const maxH = Math.max(84, rootH - 180);
+    return Math.min(maxH, Math.max(84, height));
+  }
+
   function handlePointerMove(e) {
     if (!dragState) return;
-    const maxH = Math.max(120, root.getBoundingClientRect().height - 200);
-    const nextH = Math.min(maxH, Math.max(84, dragState.startHeight + (dragState.startY - e.clientY)));
+    if (dragState.pointerId !== undefined && e.pointerId !== undefined && e.pointerId !== dragState.pointerId) {
+      return;
+    }
+    const nextH = clampConsoleHeight(dragState.startHeight + (dragState.startY - e.clientY));
     state.consoleHeight = nextH;
     refs.console.style.height = `${nextH}px`;
   }
 
-  function handlePointerUp() {
+  function endSplitterDrag(e) {
     if (!dragState) return;
+    if (e && dragState.pointerId !== undefined && e.pointerId !== undefined && e.pointerId !== dragState.pointerId) {
+      return;
+    }
+    const pid = dragState.pointerId;
     dragState = null;
+    try {
+      if (typeof refs.splitter.releasePointerCapture === 'function' && pid !== undefined) {
+        refs.splitter.releasePointerCapture(pid);
+      }
+    } catch {
+      /* ignore */
+    }
     refs.splitter.classList.remove('is-dragging');
     document.body.style.cursor = '';
   }
 
+  let lastCompact = isCompactLayout();
+  function handleLayoutChange() {
+    if (destroyed) return;
+    refreshEditorMetrics();
+    const compact = isCompactLayout();
+    if (compact && !lastCompact && state.sidebarOpen) {
+      setSidebarOpen(false);
+    } else {
+      updateSidebarBackdrop();
+    }
+    lastCompact = compact;
+    if (state.consoleOpen) {
+      const clamped = clampConsoleHeight(state.consoleHeight);
+      if (clamped !== state.consoleHeight) {
+        state.consoleHeight = clamped;
+        refs.console.style.height = `${clamped}px`;
+      }
+    }
+    updateGutterAndActiveLine();
+    syncScroll();
+  }
+
   const handleCursorUpdate = () => updateGutterAndActiveLine();
+
+  let resizeObserver = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => handleLayoutChange());
+    resizeObserver.observe(root);
+  }
 
   // Wire listeners
   refs.textarea.addEventListener('input', handleInput);
@@ -5026,12 +5163,28 @@ export function mountPythonIDE(containerEl, context = {}) {
   refs.textarea.addEventListener('click', handleCursorUpdate);
   refs.textarea.addEventListener('keyup', handleCursorUpdate);
   refs.textarea.addEventListener('mouseup', handleCursorUpdate);
+  if (refs.quickkeys) {
+    refs.quickkeys.addEventListener('pointerdown', handleQuickKeyPointerDown);
+  }
   root.addEventListener('keydown', handleKeydown);
   root.addEventListener('click', handleRootClick);
   refs.splitter.addEventListener('pointerdown', handleSplitterDown);
+  refs.splitter.addEventListener('pointercancel', endSplitterDrag);
+  refs.splitter.addEventListener('lostpointercapture', endSplitterDrag);
   window.addEventListener('pointermove', handlePointerMove);
-  window.addEventListener('pointerup', handlePointerUp);
+  window.addEventListener('pointerup', endSplitterDrag);
+  window.addEventListener('pointercancel', endSplitterDrag);
+  window.addEventListener('resize', handleLayoutChange);
+  window.addEventListener('orientationchange', handleLayoutChange);
   window.addEventListener(VFS_EVENTS, handleVfsChange);
+
+  // Initialize responsive sidebar & live editor metrics before opening initial file
+  refreshEditorMetrics();
+  if (lastCompact) {
+    setSidebarOpen(false);
+  } else {
+    updateSidebarBackdrop();
+  }
 
   // Initial file selection
   const initialCandidates = [
@@ -5060,17 +5213,30 @@ export function mountPythonIDE(containerEl, context = {}) {
   function destroy() {
     destroyed = true;
     cancelPendingFocus();
+    endSplitterDrag();
     closeModal(false);
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+      resizeObserver = null;
+    }
     refs.textarea.removeEventListener('input', handleInput);
     refs.textarea.removeEventListener('scroll', syncScroll);
     refs.textarea.removeEventListener('click', handleCursorUpdate);
     refs.textarea.removeEventListener('keyup', handleCursorUpdate);
     refs.textarea.removeEventListener('mouseup', handleCursorUpdate);
+    if (refs.quickkeys) {
+      refs.quickkeys.removeEventListener('pointerdown', handleQuickKeyPointerDown);
+    }
     root.removeEventListener('keydown', handleKeydown);
     root.removeEventListener('click', handleRootClick);
     refs.splitter.removeEventListener('pointerdown', handleSplitterDown);
+    refs.splitter.removeEventListener('pointercancel', endSplitterDrag);
+    refs.splitter.removeEventListener('lostpointercapture', endSplitterDrag);
     window.removeEventListener('pointermove', handlePointerMove);
-    window.removeEventListener('pointerup', handlePointerUp);
+    window.removeEventListener('pointerup', endSplitterDrag);
+    window.removeEventListener('pointercancel', endSplitterDrag);
+    window.removeEventListener('resize', handleLayoutChange);
+    window.removeEventListener('orientationchange', handleLayoutChange);
     window.removeEventListener(VFS_EVENTS, handleVfsChange);
     if (containerEl.contains(root)) containerEl.removeChild(root);
   }

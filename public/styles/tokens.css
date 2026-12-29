@@ -92,6 +92,10 @@
   /* Layout Metrics */
   --win-taskbar-h: 48px;
   --win-titlebar-h: 32px;
+  --win-safe-top: env(safe-area-inset-top, 0px);
+  --win-safe-right: env(safe-area-inset-right, 0px);
+  --win-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --win-safe-left: env(safe-area-inset-left, 0px);
 
   /* Official WinUI 3 / Fluent 2 Motion Curves */
   --win-ease-direct-enter: cubic-bezier(0, 0, 0, 1);        /* Fast-In / curveDecelerateMid */

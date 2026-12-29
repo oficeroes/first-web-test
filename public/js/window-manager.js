@@ -185,22 +185,23 @@ export function createWindowManager({
     if (win.minimized || win.closing) return;
     snapTargetWinId = win.id;
     const btnRect = anchorBtn.getBoundingClientRect();
-    const flyW = 248;
-    const flyH = 116;
+    const flyW = Math.min(snapFlyout.offsetWidth || 248, window.innerWidth - 16);
+    const flyH = snapFlyout.offsetHeight || 116;
+    const maxBottom = window.innerHeight - (window.innerWidth <= 768 ? 60 : 58);
     const left = Math.min(Math.max(8, btnRect.right - flyW), window.innerWidth - flyW - 8);
-    const top = Math.min(btnRect.bottom + 6, window.innerHeight - flyH - 58);
+    const top = Math.min(Math.max(8, btnRect.bottom + 6), Math.max(8, maxBottom - flyH));
     snapFlyout.style.left = `${Math.round(left)}px`;
     snapFlyout.style.top = `${Math.round(top)}px`;
     snapFlyout.classList.add('is-open');
     snapFlyout.setAttribute('aria-hidden', 'false');
   }
 
-  function scheduleShowSnapFlyout(win, anchorBtn) {
+  function scheduleShowSnapFlyout(win, anchorBtn, delay = 360) {
     clearTimeout(snapCloseTimer);
     clearTimeout(snapOpenTimer);
     snapOpenTimer = setTimeout(() => {
       showSnapFlyoutFor(win, anchorBtn);
-    }, 360);
+    }, delay);
   }
 
   function scheduleHideSnapFlyout() {
@@ -453,36 +454,44 @@ export function createWindowManager({
 
   function attachTitlebarDrag(win) {
     let dragging = false;
+    let didMove = false;
     let pointerId = null;
     let startX = 0;
     let startY = 0;
     let origLeft = 0;
     let origTop = 0;
     let activeGhostZone = null;
+    let lastTouchTap = { time: 0, x: 0, y: 0 };
 
     win.titlebarEl.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
       if (e.target.closest('.win-titlebar-controls')) return;
       hideSnapFlyout(true);
       focusWindow(win.id);
 
       dragging = true;
+      didMove = false;
       pointerId = e.pointerId;
       startX = e.clientX;
       startY = e.clientY;
       origLeft = win.rect.left;
       origTop = win.rect.top;
-      win.titlebarEl.setPointerCapture(pointerId);
+      try {
+        win.titlebarEl.setPointerCapture(pointerId);
+      } catch {
+        /* ignore */
+      }
     });
 
     win.titlebarEl.addEventListener('pointermove', (e) => {
       if (!dragging || e.pointerId !== pointerId) return;
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
-      if (!win.el.classList.contains('is-dragging') && Math.hypot(dx, dy) < 4) {
+      if (!win.el.classList.contains('is-dragging') && Math.hypot(dx, dy) < (e.pointerType === 'touch' ? 8 : 4)) {
         return;
       }
 
+      didMove = true;
       if (!win.el.classList.contains('is-dragging')) {
         win.el.classList.add('is-dragging');
         if (win.maximized || win.snapped) {
@@ -507,22 +516,26 @@ export function createWindowManager({
       const nextTop = Math.min(Math.max(origTop + (e.clientY - startY), 0), wa.height - 36);
       applyRect(win, { left: nextLeft, top: nextTop, width: win.rect.width, height: win.rect.height }, false);
 
-      // Edge-snap hint detection
-      if (e.clientY <= 6) {
-        activeGhostZone = { key: 'maximize', rx: 0, ry: 0, rw: 1, rh: 1, isMaximize: true };
-      } else if (e.clientX <= 8) {
-        activeGhostZone = { key: 'left-half', rx: 0, ry: 0, rw: 0.5, rh: 1 };
-      } else if (e.clientX >= window.innerWidth - 8) {
-        activeGhostZone = { key: 'right-half', rx: 0.5, ry: 0, rw: 0.5, rh: 1 };
-      } else {
-        activeGhostZone = null;
+      // Edge-snap hint detection (mouse/pen only so touch dragging near edges doesn't snap accidentally)
+      if (e.pointerType !== 'touch' && wa.width > 768) {
+        if (e.clientY <= 6) {
+          activeGhostZone = { key: 'maximize', rx: 0, ry: 0, rw: 1, rh: 1, isMaximize: true };
+        } else if (e.clientX <= 8) {
+          activeGhostZone = { key: 'left-half', rx: 0, ry: 0, rw: 0.5, rh: 1 };
+        } else if (e.clientX >= window.innerWidth - 8) {
+          activeGhostZone = { key: 'right-half', rx: 0.5, ry: 0, rw: 0.5, rh: 1 };
+        } else {
+          activeGhostZone = null;
+        }
+        showSnapGhost(activeGhostZone);
       }
-      showSnapGhost(activeGhostZone);
     });
 
-    const endDrag = (e) => {
+    const endDrag = (e, cancelled = false) => {
       if (!dragging || (pointerId !== null && e.pointerId !== pointerId)) return;
+      const wasMove = didMove;
       dragging = false;
+      didMove = false;
       try {
         if (win.titlebarEl.hasPointerCapture(pointerId)) {
           win.titlebarEl.releasePointerCapture(pointerId);
@@ -532,6 +545,11 @@ export function createWindowManager({
       }
       pointerId = null;
       win.el.classList.remove('is-dragging');
+      if (cancelled) {
+        activeGhostZone = null;
+        showSnapGhost(null);
+        return;
+      }
       if (activeGhostZone) {
         if (activeGhostZone.isMaximize) {
           maximizeWindow(win.id);
@@ -540,11 +558,23 @@ export function createWindowManager({
         }
         activeGhostZone = null;
         showSnapGhost(null);
+        return;
+      }
+      if (!wasMove && (e.pointerType === 'touch' || e.pointerType === 'pen') && !e.target.closest('.win-titlebar-controls')) {
+        const now = Date.now();
+        const dist = Math.hypot(e.clientX - lastTouchTap.x, e.clientY - lastTouchTap.y);
+        if (now - lastTouchTap.time <= 400 && dist <= 16) {
+          lastTouchTap = { time: 0, x: 0, y: 0 };
+          win.lastTouchToggleAt = now;
+          toggleMaximize(win.id);
+        } else {
+          lastTouchTap = { time: now, x: e.clientX, y: e.clientY };
+        }
       }
     };
 
-    win.titlebarEl.addEventListener('pointerup', endDrag);
-    win.titlebarEl.addEventListener('pointercancel', endDrag);
+    win.titlebarEl.addEventListener('pointerup', (e) => endDrag(e, false));
+    win.titlebarEl.addEventListener('pointercancel', (e) => endDrag(e, true));
   }
 
   function attachResizeHandles(win) {
@@ -560,7 +590,7 @@ export function createWindowManager({
       let startRect = null;
 
       handle.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 || win.maximized) return;
+        if ((e.button !== 0 && e.pointerType === 'mouse') || win.maximized) return;
         e.stopPropagation();
         hideSnapFlyout(true);
         focusWindow(win.id);
@@ -574,30 +604,36 @@ export function createWindowManager({
           win.el.classList.remove('is-snapped');
         }
         win.el.classList.add('is-resizing');
-        handle.setPointerCapture(pointerId);
+        try {
+          handle.setPointerCapture(pointerId);
+        } catch {
+          /* ignore */
+        }
       });
 
       handle.addEventListener('pointermove', (e) => {
         if (!resizing || e.pointerId !== pointerId) return;
         const wa = getWorkArea();
+        const effMinW = Math.min(win.minW, wa.width);
+        const effMinH = Math.min(win.minH, wa.height);
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
         let { left, top, width, height } = startRect;
 
         if (dir.includes('e')) {
-          width = Math.min(Math.max(startRect.width + dx, win.minW), wa.width - startRect.left);
+          width = Math.min(Math.max(startRect.width + dx, effMinW), wa.width - startRect.left);
         }
         if (dir.includes('s')) {
-          height = Math.min(Math.max(startRect.height + dy, win.minH), wa.height - startRect.top);
+          height = Math.min(Math.max(startRect.height + dy, effMinH), wa.height - startRect.top);
         }
         if (dir.includes('w')) {
-          const maxLeft = startRect.left + startRect.width - win.minW;
+          const maxLeft = startRect.left + startRect.width - effMinW;
           const nextLeft = Math.min(Math.max(startRect.left + dx, 0), maxLeft);
           width = startRect.left + startRect.width - nextLeft;
           left = nextLeft;
         }
         if (dir.includes('n')) {
-          const maxTop = startRect.top + startRect.height - win.minH;
+          const maxTop = startRect.top + startRect.height - effMinH;
           const nextTop = Math.min(Math.max(startRect.top + dy, 0), maxTop);
           height = startRect.top + startRect.height - nextTop;
           top = nextTop;
@@ -718,12 +754,21 @@ export function createWindowManager({
       snapped: null,
       geomTimer: null,
       stateTimer: null,
+      lastTouchToggleAt: 0,
       onClose: opts.onClose || null,
       onFocus: opts.onFocus || null,
     };
 
     el.style.zIndex = String(win.zIndex);
-    applyRect(win, initialRect, false);
+    if (window.innerWidth <= 768) {
+      const wa = getWorkArea();
+      win.maximized = true;
+      win.el.classList.add('is-maximized');
+      applyRect(win, { left: 0, top: 0, width: wa.width, height: wa.height }, false);
+      updateMaximizeButton(win);
+    } else {
+      applyRect(win, initialRect, false);
+    }
     windows.set(id, win);
 
     // Focus on pointerdown anywhere inside window
@@ -733,9 +778,10 @@ export function createWindowManager({
       }
     });
 
-    // Double-click titlebar to maximize/restore
+    // Double-click titlebar to maximize/restore (mouse)
     titlebarEl.addEventListener('dblclick', (e) => {
       if (e.target.closest('.win-titlebar-controls')) return;
+      if (Date.now() - win.lastTouchToggleAt < 500) return;
       toggleMaximize(win.id);
     });
 
@@ -744,13 +790,57 @@ export function createWindowManager({
       e.stopPropagation();
       minimizeWindow(win.id);
     });
+
+    let maxLongPressTimer = null;
+    let maxPressOrigin = null;
+    let suppressMaxClickUntil = 0;
+    const clearMaxLongPress = () => {
+      clearTimeout(maxLongPressTimer);
+      maxLongPressTimer = null;
+      maxPressOrigin = null;
+    };
+
     maxBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (performance.now() < suppressMaxClickUntil) {
+        suppressMaxClickUntil = 0;
+        return;
+      }
       hideSnapFlyout(true);
       toggleMaximize(win.id);
     });
-    maxBtn.addEventListener('pointerenter', () => scheduleShowSnapFlyout(win, maxBtn));
-    maxBtn.addEventListener('pointerleave', () => scheduleHideSnapFlyout());
+    maxBtn.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse') {
+        scheduleShowSnapFlyout(win, maxBtn, 360);
+      }
+    });
+    maxBtn.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse') {
+        scheduleHideSnapFlyout();
+      }
+    });
+    maxBtn.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+      clearMaxLongPress();
+      maxPressOrigin = { x: e.clientX, y: e.clientY };
+      maxLongPressTimer = setTimeout(() => {
+        suppressMaxClickUntil = performance.now() + 500;
+        showSnapFlyoutFor(win, maxBtn);
+        clearMaxLongPress();
+      }, 450);
+    });
+    maxBtn.addEventListener('pointermove', (e) => {
+      if (!maxPressOrigin) return;
+      if (Math.hypot(e.clientX - maxPressOrigin.x, e.clientY - maxPressOrigin.y) > 10) {
+        clearMaxLongPress();
+      }
+    });
+    maxBtn.addEventListener('pointerup', clearMaxLongPress);
+    maxBtn.addEventListener('pointercancel', clearMaxLongPress);
+    maxBtn.addEventListener('contextmenu', (e) => {
+      if (maxPressOrigin || performance.now() < suppressMaxClickUntil) e.preventDefault();
+    });
+
     closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       closeWindow(win.id);
@@ -882,7 +972,13 @@ export function createWindowManager({
       }
     }
   };
+  let orientTimer = null;
+  const onOrientationChange = () => {
+    clearTimeout(orientTimer);
+    orientTimer = setTimeout(onResize, 120);
+  };
   window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onOrientationChange);
 
   document.addEventListener('pointerdown', (e) => {
     if (!e.target.closest('.win-snap-flyout') && !e.target.closest('.win-ctrl-max')) {
@@ -907,7 +1003,9 @@ export function createWindowManager({
     closeAll,
     hideSnapFlyout,
     destroy: () => {
+      clearTimeout(orientTimer);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
       snapFlyout.remove();
     },
   };
