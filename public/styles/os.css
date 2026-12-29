@@ -333,6 +333,84 @@ button {
     box-shadow var(--win-dur-fast) var(--win-ease-std);
 }
 
+/* Presentation / Focus Stage Cinema Transition */
+.win-presentation-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 420ms var(--win-ease-cinema);
+  will-change: opacity;
+}
+
+.win-presentation-scrim.is-open {
+  opacity: 1;
+}
+
+.win-window.is-cinema-animating {
+  transition:
+    left var(--win-dur-cinema) var(--win-ease-cinema),
+    top var(--win-dur-cinema) var(--win-ease-cinema),
+    width var(--win-dur-cinema) var(--win-ease-cinema),
+    height var(--win-dur-cinema) var(--win-ease-cinema),
+    border-radius 420ms var(--win-ease-cinema),
+    box-shadow 420ms var(--win-ease-cinema),
+    transform 420ms var(--win-ease-cinema),
+    opacity 420ms var(--win-ease-cinema);
+}
+
+.win-window.is-cinema-exiting {
+  transition:
+    left 420ms var(--win-ease-cinema),
+    top 420ms var(--win-ease-cinema),
+    width 420ms var(--win-ease-cinema),
+    height 420ms var(--win-ease-cinema),
+    border-radius 420ms var(--win-ease-cinema),
+    box-shadow 420ms var(--win-ease-cinema),
+    transform 420ms var(--win-ease-cinema),
+    opacity 420ms var(--win-ease-cinema);
+}
+
+.win-window.is-presenting-stage {
+  border-color: rgba(0, 103, 192, 0.24);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.72),
+    0 32px 84px rgba(0, 82, 163, 0.22),
+    0 8px 28px rgba(0, 0, 0, 0.16);
+}
+
+.win-window.is-presenting-bg {
+  transform: scale(0.972);
+  opacity: 0.38;
+  filter: blur(1.5px);
+  pointer-events: none;
+  transition:
+    transform 420ms var(--win-ease-cinema),
+    opacity 420ms var(--win-ease-cinema),
+    filter 420ms var(--win-ease-cinema);
+}
+
+.win-taskbar {
+  transition: opacity 420ms var(--win-ease-cinema);
+}
+
+.win-desktop.is-presenting .win-taskbar {
+  opacity: 0.88;
+}
+
+.win-desktop.is-presenting .win-taskbar:focus-within {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .win-desktop.is-presenting .win-taskbar:hover {
+    opacity: 1;
+  }
+}
+
 .win-window.is-maximized {
   border-radius: 0;
   border-color: transparent;

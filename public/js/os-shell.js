@@ -444,6 +444,9 @@ export function createOsShell({
         e.stopPropagation();
         closeOverlays();
         hidePreview(true);
+        if (windowManager.isPresenting?.() && app.id !== 'python-ide') {
+          windowManager.exitPresentation();
+        }
         const existing = windowManager.getWindowsByApp(app.id);
         if (existing.length === 0) {
           triggerTaskbarBounce(app.id, 'up');
@@ -607,6 +610,9 @@ export function createOsShell({
       card.querySelector('.win-start-app-desc').textContent = app.desc;
       card.addEventListener('click', () => {
         setStartOpen(false);
+        if (windowManager.isPresenting?.() && app.id !== 'python-ide') {
+          windowManager.exitPresentation();
+        }
         triggerTaskbarBounce(app.id, 'up');
         onLaunchApp(app.id);
       });
@@ -736,6 +742,9 @@ export function createOsShell({
         row.querySelector('.win-start-rec-path').textContent = app.desc;
         row.addEventListener('click', () => {
           setStartOpen(false);
+          if (windowManager.isPresenting?.() && app.id !== 'python-ide') {
+            windowManager.exitPresentation();
+          }
           triggerTaskbarBounce(app.id, 'up');
           onLaunchApp(app.id);
         });
@@ -1125,6 +1134,9 @@ export function createOsShell({
 
   startOpenFolderBtn.addEventListener('click', () => {
     setStartOpen(false);
+    if (windowManager.isPresenting?.()) {
+      windowManager.exitPresentation();
+    }
     triggerTaskbarBounce('explorer', 'up');
     onLaunchApp('explorer', { initialPath: '/文档/Python项目' });
   });
@@ -1244,6 +1256,9 @@ export function createOsShell({
     syncTaskbarWindows,
     getTaskbarAnchor,
     triggerTaskbarBounce,
+    setPresenting: (active) => {
+      desktopEl.classList.toggle('is-presenting', Boolean(active));
+    },
     refreshRecommended: () => {
       renderStartRecommended();
       if (!startSearchView.hidden) renderStartSearch();
@@ -1252,6 +1267,7 @@ export function createOsShell({
     destroy: () => {
       clearInterval(clockTimer);
       clearDesktopLongPress();
+      desktopEl.classList.remove('is-presenting');
     },
   };
 }

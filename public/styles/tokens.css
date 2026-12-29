@@ -107,6 +107,7 @@
   --win-ease-elastic-2: cubic-bezier(0.85, 0, 0.75, 1);      /* Elastic In KF2 */
   --win-ease-std: cubic-bezier(0.33, 0, 0.67, 1);            /* curveEasyEase */
   --win-ease-fade: linear;
+  --win-ease-cinema: cubic-bezier(0.22, 1, 0.36, 1);         /* Silky presentation focus stage */
 
   /* Official WinUI 3 Durations */
   --win-dur-faster: 83ms;    /* ControlFasterAnimationDuration */
@@ -116,6 +117,7 @@
   --win-dur-window-open: 220ms;
   --win-dur-window-close: 150ms;
   --win-dur-window-geom: 250ms;
+  --win-dur-cinema: 480ms;
 
   /* Compatibility Aliases for #6 spec tokens used by explorer.css & python-ide.css */
   --win-text: var(--win-text-primary);

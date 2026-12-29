@@ -24,6 +24,7 @@ function boot() {
     onStateChange: (allWindows) => shell?.syncTaskbarWindows(allWindows),
     onMinimizeEffect: (appId) => shell?.triggerTaskbarBounce(appId, 'down'),
     onRestoreEffect: (appId) => shell?.triggerTaskbarBounce(appId, 'up'),
+    onPresentationChange: (active) => shell?.setPresenting(active),
   });
 
   function notify(msg, type = 'info') {
@@ -67,6 +68,9 @@ function boot() {
   }
 
   function openExplorer(initialPath = '/桌面') {
+    if (windowManager.isPresenting()) {
+      windowManager.exitPresentation();
+    }
     const existing = windowManager.getWindowsByApp('explorer');
     if (existing.length > 0) {
       const top = existing[0];
@@ -108,6 +112,9 @@ function boot() {
           notify,
           setWindowTitle: (title) => winApi.setTitle(title),
           openExplorer: (dirPath) => openExplorer(dirPath || '/文档/Python项目'),
+          setPresentationMode: (active) =>
+            active ? windowManager.enterPresentation(winId) : windowManager.exitPresentation(winId),
+          isPresentationMode: () => windowManager.isPresenting(),
           initialFilePath: filePath || undefined,
         });
         if (mountedHandle) {

@@ -136,6 +136,10 @@ function makeIcons(uid) {
     chevron: `<svg class="pyide-tree-chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>`,
     refresh: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.46-3.54L13 6"/><path d="M13 2.8V6H9.8"/></svg>`,
     collapseDown: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8 9.5 4.5"/></svg>`,
+    sparkles: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 9.4 6l3.8 1.4-3.8 1.4L8 12.6 6.6 8.8 2.8 7.4 6.6 6 8 2.2Z"/><path d="M12.6 2.4v2M11.6 3.4h2"/></svg>`,
+    pause: `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.6" width="3.2" height="10.8" rx="0.8"/><rect x="9.3" y="2.6" width="3.2" height="10.8" rx="0.8"/></svg>`,
+    stepBack: `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2.5" y="2.8" width="1.9" height="10.4" rx="0.6"/><path d="M12.8 3.2a.7.7 0 0 0-1.08-.58L5.4 7.42a.7.7 0 0 0 0 1.16l6.32 4.8a.7.7 0 0 0 1.08-.58V3.2Z"/></svg>`,
+    stepFwd: `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="11.6" y="2.8" width="1.9" height="10.4" rx="0.6"/><path d="M3.2 3.2a.7.7 0 0 1 1.08-.58l6.32 4.8a.7.7 0 0 1 0 1.16l-6.32 4.8A.7.7 0 0 1 3.2 12.8V3.2Z"/></svg>`,
   };
 }
 
@@ -2141,13 +2145,74 @@ function makeEnv(parent = null, isGlobal = false) {
   };
 }
 
-function runPythonCode(source, ioContext = null) {
+function createStagedVfsOverlay(realVfs) {
+  const overlay = new Map();
+  const cloneNode = (node) => (node ? { ...node } : null);
+
+  return {
+    getNode(p) {
+      if (overlay.has(p)) {
+        const entry = overlay.get(p);
+        return entry.deleted ? null : cloneNode(entry.node);
+      }
+      return realVfs ? cloneNode(realVfs.getNode(p)) : null;
+    },
+    readFile(p) {
+      const node = this.getNode(p);
+      return node && node.type === 'file' ? (node.content ?? '') : null;
+    },
+    writeFile(p, content) {
+      const clean = String(p);
+      const name = basename(clean);
+      const dot = name.lastIndexOf('.');
+      const node = {
+        id: `staged:${clean}`,
+        name,
+        path: clean,
+        type: 'file',
+        ext: dot >= 0 ? name.slice(dot).toLowerCase() : '',
+        size: String(content ?? '').length,
+        modified: Date.now(),
+        content: String(content ?? ''),
+      };
+      overlay.set(clean, { deleted: false, node });
+      return cloneNode(node);
+    },
+    listDir(dir) {
+      const normDir = String(dir || '/').replace(/\/+$/, '') || '/';
+      const baseEntries = realVfs ? (realVfs.listDir(normDir) || []) : [];
+      const map = new Map();
+      for (const n of baseEntries) {
+        if (overlay.has(n.path)) {
+          const ov = overlay.get(n.path);
+          if (!ov.deleted && ov.node) map.set(n.path, cloneNode(ov.node));
+        } else {
+          map.set(n.path, cloneNode(n));
+        }
+      }
+      for (const [p, ov] of overlay.entries()) {
+        if (!ov.deleted && ov.node && dirname(p) === normDir) {
+          map.set(p, cloneNode(ov.node));
+        }
+      }
+      return Array.from(map.values());
+    },
+    deleteNode(p) {
+      const clean = String(p);
+      overlay.set(clean, { deleted: true, node: null });
+      return true;
+    },
+  };
+}
+
+function runPythonCode(source, ioContext = null, options = null) {
   const startMs = performance.now();
   const MAX_STEPS = 250000;
   const MAX_DEPTH = 120;
   const MAX_OUTPUT = 65536;
   const MAX_MS = 1800;
   const MAX_FILE_BYTES = 262144;
+  const MAX_TRACE_STEPS = 350;
 
   let steps = 0;
   let callDepth = 0;
@@ -2160,6 +2225,179 @@ function runPythonCode(source, ioContext = null) {
     : '/文档/Python项目';
   const vfsApi = ioContext?.vfs || null;
   const openFiles = [];
+
+  // Optional trace recorder for line-by-line animated execution
+  const recordTrace = Boolean(options && options.recordTrace);
+  const trace = recordTrace ? [] : null;
+  let truncatedTrace = false;
+  const callStack = ['<module>'];
+  let pendingStdout = '';
+  let pendingFileEvent = null;
+
+  const formatTraceVal = (val, depth = 0) => {
+    if (val === null) return 'None';
+    if (val === true) return 'True';
+    if (val === false) return 'False';
+    if (typeof val === 'number') {
+      if (Number.isNaN(val)) return 'nan';
+      if (!Number.isFinite(val)) return val > 0 ? 'inf' : '-inf';
+      return Number.isInteger(val) ? String(val) : String(Number(val.toPrecision(10)));
+    }
+    if (typeof val === 'string') {
+      const esc = val.replace(/\r/g, '').replace(/\n/g, '\\n').replace(/\t/g, '\\t');
+      const clipped = esc.length > 42 ? `${esc.slice(0, 42)}…` : esc;
+      return `'${clipped}'`;
+    }
+    if (depth >= 2) {
+      if (Array.isArray(val)) return `[…(${val.length})]`;
+      if (isTuple(val)) return `(…(${val.items.length}))`;
+      if (isDict(val)) return `{…(${val.map.size})}`;
+      if (isSet(val)) return `{…(${val.map.size})}`;
+    }
+    if (Array.isArray(val)) {
+      const slice = val.slice(0, 6).map((x) => formatTraceVal(x, depth + 1));
+      if (val.length > 6) slice.push('...');
+      return `[${slice.join(', ')}]`;
+    }
+    if (isTuple(val)) {
+      const slice = val.items.slice(0, 6).map((x) => formatTraceVal(x, depth + 1));
+      if (val.items.length > 6) slice.push('...');
+      if (val.items.length === 1) return `(${slice[0]},)`;
+      return `(${slice.join(', ')})`;
+    }
+    if (isDict(val)) {
+      const entries = Array.from(val.map.values());
+      const slice = entries.slice(0, 5).map((e) => `${formatTraceVal(e.key, depth + 1)}: ${formatTraceVal(e.value, depth + 1)}`);
+      if (entries.length > 5) slice.push('...');
+      return `{${slice.join(', ')}}`;
+    }
+    if (isSet(val)) {
+      if (val.map.size === 0) return 'set()';
+      const items = Array.from(val.map.values());
+      const slice = items.slice(0, 5).map((x) => formatTraceVal(x, depth + 1));
+      if (items.length > 5) slice.push('...');
+      return `{${slice.join(', ')}}`;
+    }
+    if (isRange(val)) {
+      return val.step === 1 ? `range(${val.start}, ${val.stop})` : `range(${val.start}, ${val.stop}, ${val.step})`;
+    }
+    if (isFunc(val)) return `<function ${val.__name__ || val.name}>`;
+    if (isClass(val)) return `<class '${val.name}'>`;
+    if (isModule(val)) return `<module '${val.name}'>`;
+    if (isPyFile(val)) return `<file '${basename(val.targetPath)}' mode='${val.mode}'>`;
+    if (isInstance(val)) return `<${val.cls.name} 对象>`;
+    return String(val);
+  };
+
+  const traceTypeName = (val) => {
+    if (isPyFile(val)) return 'file';
+    return pyTypeName(val);
+  };
+
+  const snapshotVars = (env) => {
+    if (!recordTrace) return [];
+    const out = [];
+    const seen = new Set();
+    const pushFromEnv = (frame, scopeLabel) => {
+      for (const [k, v] of frame.vars.entries()) {
+        if (seen.has(k) || k === '__name__') continue;
+        if ((isFunc(v) && v.isNative) || isModule(v)) continue;
+        seen.add(k);
+        out.push({
+          name: k,
+          value: formatTraceVal(v),
+          type: traceTypeName(v),
+          scope: scopeLabel,
+        });
+        if (out.length >= 24) return;
+      }
+    };
+    let cur = env;
+    while (cur && !cur.isGlobal && out.length < 24) {
+      pushFromEnv(cur, 'local');
+      cur = cur.parent;
+    }
+    if (out.length < 24) pushFromEnv(globalEnv, 'global');
+    return out;
+  };
+
+  const collectTargetNames = (target, acc = []) => {
+    if (!target) return acc;
+    if (target.type === 'Name') acc.push(target.name);
+    else if (target.type === 'Tuple' || target.type === 'List') {
+      target.items.forEach((it) => collectTargetNames(it, acc));
+    } else if (target.type === 'Starred') {
+      collectTargetNames(target.value, acc);
+    } else if (target.type === 'Subscript' && target.value.type === 'Name') {
+      acc.push(target.value.name);
+    }
+    return acc;
+  };
+
+  const readEnvVarRaw = (env, name) => {
+    if (env.globals.has(name)) {
+      return globalEnv.vars.has(name) ? { found: true, value: globalEnv.vars.get(name) } : { found: false };
+    }
+    let cur = env;
+    while (cur) {
+      if (cur.vars.has(name)) return { found: true, value: cur.vars.get(name) };
+      cur = cur.parent;
+    }
+    return { found: false };
+  };
+
+  const pushTrace = ({ line, event, label, env, changedVars = [], stdoutDelta = undefined, fileEvent = undefined }) => {
+    if (!recordTrace) return;
+    if (trace.length >= MAX_TRACE_STEPS) {
+      truncatedTrace = true;
+      pendingStdout = '';
+      pendingFileEvent = null;
+      return;
+    }
+    const effOut = stdoutDelta !== undefined ? stdoutDelta : pendingStdout;
+    const effFile = fileEvent !== undefined ? fileEvent : pendingFileEvent;
+    pendingStdout = '';
+    pendingFileEvent = null;
+
+    let effEvent = event;
+    let effLabel = label;
+    if (effEvent === 'exec' && effOut) {
+      effEvent = 'print';
+      const firstLine = effOut.trim().split('\n')[0] || '';
+      effLabel = firstLine ? `输出: ${firstLine.slice(0, 48)}` : '输出换行';
+    } else if (effEvent === 'exec' && effFile) {
+      if (effFile.op === 'read') {
+        effEvent = 'file_read';
+        effLabel = `读取文件 ${effFile.name}`;
+      } else if (effFile.op === 'remove') {
+        effEvent = 'file_write';
+        effLabel = `删除文件 ${effFile.name}`;
+      } else {
+        effEvent = 'file_write';
+        effLabel = `${effFile.op === 'create' ? '创建文件' : effFile.op === 'append' ? '追加写入' : '写入文件'} ${effFile.name}`;
+      }
+    }
+
+    trace.push({
+      index: trace.length,
+      line: Math.max(1, Number(line) || 1),
+      event: effEvent,
+      label: effLabel || '',
+      callStack: callStack.slice(),
+      changedVars,
+      vars: snapshotVars(env || globalEnv),
+      stdoutDelta: effOut || '',
+      fileEvent: effFile || null,
+    });
+  };
+
+  const recordFileEvent = (ev, line, env) => {
+    if (!recordTrace) return;
+    if (pendingFileEvent) {
+      pushTrace({ line, event: 'exec', label: '', env });
+    }
+    pendingFileEvent = ev;
+  };
 
   const recordModified = (p) => {
     if (p && !modifiedFiles.includes(p)) modifiedFiles.push(p);
@@ -2207,14 +2445,24 @@ function runPythonCode(source, ioContext = null) {
     }
   };
 
-  const flushPyFile = (f, line = 0) => {
+  const flushPyFile = (f, line = 0, explicitOp = null) => {
     if (!vfsApi) throw new PyError('OSError', '当前运行环境未连接虚拟文件系统', line);
     if (utf8ByteLen(f.content) > MAX_FILE_BYTES) {
       throw new PyError('OSError', `写入内容超过演示沙箱单文件上限 (${MAX_FILE_BYTES / 1024} KB)`, line);
     }
     try {
+      const existed = Boolean(vfsApi.getNode(f.targetPath));
       vfsApi.writeFile(f.targetPath, f.content);
       recordModified(f.targetPath);
+      if (recordTrace && f.lastFlushedContent !== f.content) {
+        f.lastFlushedContent = f.content;
+        const op = explicitOp || (!existed ? 'create' : (f.isAppend ? 'append' : 'write'));
+        recordFileEvent(
+          { op, path: f.targetPath, name: basename(f.targetPath), contentSnapshot: f.content },
+          line || f.openLine || 1,
+          globalEnv
+        );
+      }
     } catch (err) {
       throw new PyError('OSError', err?.message || `写入文件失败: ${f.targetPath}`, line);
     }
@@ -2232,11 +2480,16 @@ function runPythonCode(source, ioContext = null) {
 
   const appendOut = (text) => {
     if (truncated) return;
+    let delta = text;
     if (stdout.length + text.length > MAX_OUTPUT) {
-      stdout += text.slice(0, MAX_OUTPUT - stdout.length) + '\n...（输出过长，已截断）';
+      delta = text.slice(0, MAX_OUTPUT - stdout.length) + '\n...（输出过长，已截断）';
+      stdout += delta;
       truncated = true;
     } else {
       stdout += text;
+    }
+    if (recordTrace) {
+      pendingStdout += delta;
     }
   };
 
@@ -2525,6 +2778,13 @@ function runPythonCode(source, ioContext = null) {
           if (node.type === 'folder') throw new PyError('IsADirectoryError', `目标是一个目录: '${a[0]}'`, line);
           vfsApi.deleteNode(target);
           recordModified(target);
+          if (recordTrace) {
+            recordFileEvent(
+              { op: 'remove', path: target, name: basename(target), contentSnapshot: '' },
+              line,
+              globalEnv
+            );
+          }
           return null;
         }),
       },
@@ -2545,6 +2805,9 @@ function runPythonCode(source, ioContext = null) {
         return fn.fn(args, kwargs, line);
       }
       callDepth++;
+      const frameName = fn.__name__ || fn.name || '<lambda>';
+      const pushedFrame = recordTrace && frameName !== '<lambda>';
+      if (pushedFrame) callStack.push(frameName);
       try {
         const localEnv = makeEnv(fn.closure, false);
         collectAssignedLocals(fn.body, localEnv.locals, localEnv.globals, localEnv.nonlocals);
@@ -2552,27 +2815,53 @@ function runPythonCode(source, ioContext = null) {
         let varArgs = [];
         let kwArgsDict = makeDict();
         let argIdx = 0;
+        const paramChanges = [];
 
         for (const p of fn.params) {
+          let boundVal;
           if (p.kind === 'args') {
             varArgs = args.slice(argIdx);
             argIdx = args.length;
-            localEnv.vars.set(p.name, makeTuple(varArgs));
+            boundVal = makeTuple(varArgs);
+            localEnv.vars.set(p.name, boundVal);
           } else if (p.kind === 'kwargs') {
             for (const [k, v] of Object.entries(kwargs)) {
               if (!usedKw.has(k)) kwArgsDict.map.set(dictKeyOf(k), { key: k, value: v });
             }
-            localEnv.vars.set(p.name, kwArgsDict);
+            boundVal = kwArgsDict;
+            localEnv.vars.set(p.name, boundVal);
           } else if (argIdx < args.length) {
-            localEnv.vars.set(p.name, args[argIdx++]);
+            boundVal = args[argIdx++];
+            localEnv.vars.set(p.name, boundVal);
           } else if (Object.prototype.hasOwnProperty.call(kwargs, p.name)) {
-            localEnv.vars.set(p.name, kwargs[p.name]);
+            boundVal = kwargs[p.name];
+            localEnv.vars.set(p.name, boundVal);
             usedKw.add(p.name);
           } else if (p.defaultValue !== undefined) {
-            localEnv.vars.set(p.name, p.defaultValue);
+            boundVal = p.defaultValue;
+            localEnv.vars.set(p.name, boundVal);
           } else {
             throw new PyError('TypeError', `函数 '${fn.name}' 缺少必需参数 '${p.name}'`, line);
           }
+          if (recordTrace && pushedFrame) {
+            paramChanges.push({
+              name: p.name,
+              value: formatTraceVal(boundVal),
+              prevValue: null,
+              type: traceTypeName(boundVal),
+              isNew: true,
+            });
+          }
+        }
+        if (pushedFrame) {
+          const argPreview = paramChanges.map((c) => `${c.name}=${c.value}`).join(', ');
+          pushTrace({
+            line: fn.defLine || line,
+            event: 'call',
+            label: `调用 ${frameName}(${argPreview.slice(0, 48)})`,
+            env: localEnv,
+            changedVars: paramChanges,
+          });
         }
         try {
           execBlock(fn.body, localEnv);
@@ -2582,6 +2871,7 @@ function runPythonCode(source, ioContext = null) {
         }
         return null;
       } finally {
+        if (pushedFrame) callStack.pop();
         callDepth--;
       }
     }
@@ -2880,10 +3170,12 @@ function runPythonCode(source, ioContext = null) {
         readable: isReadable,
         writable: isWritable,
         isAppend,
+        openLine: line,
+        lastFlushedContent: (existing && typeof existing.content === 'string') ? existing.content : null,
       };
       // Create/truncate file immediately on open for w/x/a (missing) matching Python semantics
       if (modeClean === 'w' || modeClean === 'w+' || modeClean === 'x' || (isAppend && !existing)) {
-        flushPyFile(fileObj, line);
+        flushPyFile(fileObj, line, existing ? 'write' : 'create');
       }
       openFiles.push(fileObj);
       return fileObj;
@@ -2912,13 +3204,17 @@ function runPythonCode(source, ioContext = null) {
           assertOpen(l);
           if (!obj.readable) throw new PyError('UnsupportedOperation', `文件模式 '${obj.mode}' 不支持读取`, l);
           const size = a.length > 0 && a[0] !== null ? Math.trunc(Number(a[0])) : -1;
+          let out;
           if (size < 0) {
-            const out = obj.content.slice(obj.pos);
+            out = obj.content.slice(obj.pos);
             obj.pos = obj.content.length;
-            return out;
+          } else {
+            out = obj.content.slice(obj.pos, obj.pos + size);
+            obj.pos += out.length;
           }
-          const out = obj.content.slice(obj.pos, obj.pos + size);
-          obj.pos += out.length;
+          if (recordTrace) {
+            recordFileEvent({ op: 'read', path: obj.targetPath, name: basename(obj.targetPath), contentSnapshot: out }, l, globalEnv);
+          }
           return out;
         },
         readline: (a, _kw, l) => {
@@ -2931,12 +3227,19 @@ function runPythonCode(source, ioContext = null) {
           if (size >= 0 && endIdx - obj.pos > size) endIdx = obj.pos + size;
           const out = obj.content.slice(obj.pos, endIdx);
           obj.pos = endIdx;
+          if (recordTrace) {
+            recordFileEvent({ op: 'read', path: obj.targetPath, name: basename(obj.targetPath), contentSnapshot: out }, l, globalEnv);
+          }
           return out;
         },
         readlines: (_a, _kw, l) => {
           assertOpen(l);
           if (!obj.readable) throw new PyError('UnsupportedOperation', `文件模式 '${obj.mode}' 不支持读取`, l);
-          return toIterable(obj, l);
+          const lines = toIterable(obj, l);
+          if (recordTrace) {
+            recordFileEvent({ op: 'read', path: obj.targetPath, name: basename(obj.targetPath), contentSnapshot: obj.content }, l, globalEnv);
+          }
+          return lines;
         },
         write: (a, _kw, l) => {
           assertOpen(l);
@@ -3637,49 +3940,157 @@ function runPythonCode(source, ioContext = null) {
         case 'Nonlocal':
           st.names.forEach((n) => env.nonlocals.add(n));
           break;
-        case 'ExprStmt':
+        case 'ExprStmt': {
+          const prevTraceLen = recordTrace ? trace.length : 0;
           evalExpr(st.expr, env);
+          if (recordTrace && (pendingStdout || pendingFileEvent || trace.length === prevTraceLen)) {
+            pushTrace({ line: st.line, event: 'exec', label: '执行语句', env });
+          }
           break;
+        }
         case 'Assign': {
+          const names = recordTrace
+            ? Array.from(new Set(st.targets.flatMap((t) => collectTargetNames(t))))
+            : [];
+          const prevMap = recordTrace ? new Map(names.map((n) => [n, readEnvVarRaw(env, n)])) : null;
           const val = evalExpr(st.value, env);
           for (const tgt of st.targets) assignTarget(tgt, val, env, st.line);
+          if (recordTrace) {
+            const changedVars = names.map((n) => {
+              const prev = prevMap.get(n);
+              const cur = readEnvVarRaw(env, n);
+              const curVal = cur.found ? cur.value : val;
+              return {
+                name: n,
+                value: formatTraceVal(curVal),
+                prevValue: prev && prev.found ? formatTraceVal(prev.value) : null,
+                type: traceTypeName(curVal),
+                isNew: !prev || !prev.found,
+              };
+            });
+            const summary = changedVars.slice(0, 2).map((c) => `${c.name} = ${c.value}`).join(', ');
+            pushTrace({
+              line: st.line,
+              event: pendingFileEvent && pendingFileEvent.op === 'read' ? 'file_read' : 'assign',
+              label: pendingFileEvent && pendingFileEvent.op === 'read'
+                ? `读取 ${pendingFileEvent.name} → ${summary || '数据'}`
+                : (summary || '变量赋值'),
+              env,
+              changedVars,
+            });
+          }
           break;
         }
         case 'AugAssign': {
+          const names = recordTrace ? Array.from(new Set(collectTargetNames(st.target))) : [];
+          const prevMap = recordTrace ? new Map(names.map((n) => [n, readEnvVarRaw(env, n)])) : null;
           const cur = evalExpr(st.target, env);
           const rhs = evalExpr(st.value, env);
           const next = evalBinOp(st.op, cur, rhs, st.line);
           assignTarget(st.target, next, env, st.line);
+          if (recordTrace) {
+            const changedVars = names.map((n) => {
+              const prev = prevMap.get(n);
+              const after = readEnvVarRaw(env, n);
+              const afterVal = after.found ? after.value : next;
+              return {
+                name: n,
+                value: formatTraceVal(afterVal),
+                prevValue: prev && prev.found ? formatTraceVal(prev.value) : null,
+                type: traceTypeName(afterVal),
+                isNew: !prev || !prev.found,
+              };
+            });
+            const primary = changedVars[0];
+            pushTrace({
+              line: st.line,
+              event: 'assign',
+              label: primary
+                ? `${primary.name} ${st.op}= ${formatTraceVal(rhs)} → ${primary.value}`
+                : `复合赋值 ${st.op}=`,
+              env,
+              changedVars,
+            });
+          }
           break;
         }
-        case 'Return':
-          throw new ReturnSignal(st.value ? evalExpr(st.value, env) : null);
+        case 'Return': {
+          const retVal = st.value ? evalExpr(st.value, env) : null;
+          if (recordTrace) {
+            pushTrace({
+              line: st.line,
+              event: 'return',
+              label: `返回 ${formatTraceVal(retVal)}`,
+              env,
+            });
+          }
+          throw new ReturnSignal(retVal);
+        }
         case 'Break':
+          if (recordTrace) pushTrace({ line: st.line, event: 'branch', label: '跳出循环 (break)', env });
           throw new BreakSignal();
         case 'Continue':
+          if (recordTrace) pushTrace({ line: st.line, event: 'branch', label: '继续下一轮 (continue)', env });
           throw new ContinueSignal();
         case 'If': {
-          if (pyBool(evalExpr(st.test, env))) {
+          const firstOk = pyBool(evalExpr(st.test, env));
+          if (firstOk) {
+            if (recordTrace) pushTrace({ line: st.line, event: 'branch', label: '条件为真 · 进入 if 分支', env });
             execBlock(st.body, env);
           } else {
             let matched = false;
             for (const e of st.elifs) {
               if (pyBool(evalExpr(e.test, env))) {
+                if (recordTrace) pushTrace({ line: e.line || st.line, event: 'branch', label: '条件为真 · 进入 elif 分支', env });
                 execBlock(e.body, env);
                 matched = true;
                 break;
               }
             }
-            if (!matched) execBlock(st.elseBody, env);
+            if (!matched) {
+              if (recordTrace) {
+                pushTrace({
+                  line: st.line,
+                  event: 'branch',
+                  label: st.elseBody.length > 0 ? '条件为假 · 进入 else 分支' : '条件为假 · 跳过分支',
+                  env,
+                });
+              }
+              execBlock(st.elseBody, env);
+            }
           }
           break;
         }
         case 'For': {
           const items = toIterable(evalExpr(st.iter, env), st.line);
+          const names = recordTrace ? Array.from(new Set(collectTargetNames(st.target))) : [];
           let broke = false;
           for (const item of items) {
             tick(st.line);
+            const prevMap = recordTrace ? new Map(names.map((n) => [n, readEnvVarRaw(env, n)])) : null;
             assignTarget(st.target, item, env, st.line);
+            if (recordTrace) {
+              const changedVars = names.map((n) => {
+                const prev = prevMap.get(n);
+                const cur = readEnvVarRaw(env, n);
+                const curVal = cur.found ? cur.value : item;
+                return {
+                  name: n,
+                  value: formatTraceVal(curVal),
+                  prevValue: prev && prev.found ? formatTraceVal(prev.value) : null,
+                  type: traceTypeName(curVal),
+                  isNew: !prev || !prev.found,
+                };
+              });
+              const iterDesc = changedVars.slice(0, 2).map((c) => `${c.name} = ${c.value}`).join(', ');
+              pushTrace({
+                line: st.line,
+                event: 'branch',
+                label: iterDesc ? `进入循环: ${iterDesc}` : '进入循环迭代',
+                env,
+                changedVars,
+              });
+            }
             try {
               execBlock(st.body, env);
             } catch (sig) {
@@ -3695,6 +4106,7 @@ function runPythonCode(source, ioContext = null) {
           let broke = false;
           while (pyBool(evalExpr(st.test, env))) {
             tick(st.line);
+            if (recordTrace) pushTrace({ line: st.line, event: 'branch', label: '循环条件为真 · 继续执行', env });
             try {
               execBlock(st.body, env);
             } catch (sig) {
@@ -3717,6 +4129,7 @@ function runPythonCode(source, ioContext = null) {
             __id: objIdSeq++,
             name: st.name,
             __name__: st.name,
+            defLine: st.line,
             params,
             body: st.body,
             closure: env,
@@ -3728,6 +4141,21 @@ function runPythonCode(source, ioContext = null) {
             fn = callValue(dec, [fn], {}, st.line);
           }
           envSet(env, st.name, fn);
+          if (recordTrace) {
+            pushTrace({
+              line: st.line,
+              event: 'assign',
+              label: `定义函数 ${st.name}()`,
+              env,
+              changedVars: [{
+                name: st.name,
+                value: `<function ${st.name}>`,
+                prevValue: null,
+                type: 'function',
+                isNew: true,
+              }],
+            });
+          }
           break;
         }
         case 'ClassDef': {
@@ -3746,6 +4174,9 @@ function runPythonCode(source, ioContext = null) {
             cls = callValue(dec, [cls], {}, st.line);
           }
           envSet(env, st.name, cls);
+          if (recordTrace) {
+            pushTrace({ line: st.line, event: 'assign', label: `定义类 ${st.name}`, env });
+          }
           break;
         }
         case 'Assert': {
@@ -3792,6 +4223,9 @@ function runPythonCode(source, ioContext = null) {
             const h = st.handlers.find((cand) => matchesExc(cand, err));
             if (!h) throw err;
             if (h.excName) envSet(env, h.excName, err.message || String(err));
+            if (recordTrace) {
+              pushTrace({ line: st.line, event: 'branch', label: `捕获异常 · ${err.pyTypeName}`, env });
+            }
             execBlock(h.body, env);
           } finally {
             execBlock(st.finallyBody, env);
@@ -3825,6 +4259,28 @@ function runPythonCode(source, ioContext = null) {
                 entered.push(ctxObj);
               }
               if (it.alias) assignTarget(it.alias, val, env, st.line);
+              if (recordTrace) {
+                const label = isPyFile(ctxObj)
+                  ? `打开文件 ${basename(ctxObj.targetPath)} (${ctxObj.mode})`
+                  : '进入 with 上下文';
+                const aliasNames = it.alias ? collectTargetNames(it.alias) : [];
+                const changedVars = aliasNames.map((n) => ({
+                  name: n,
+                  value: formatTraceVal(val),
+                  prevValue: null,
+                  type: traceTypeName(val),
+                  isNew: true,
+                }));
+                pushTrace({
+                  line: st.line,
+                  event: isPyFile(ctxObj) && (ctxObj.mode.includes('w') || ctxObj.mode.includes('a') || ctxObj.mode.includes('x'))
+                    ? 'file_write'
+                    : (isPyFile(ctxObj) ? 'file_read' : 'exec'),
+                  label,
+                  env,
+                  changedVars,
+                });
+              }
             }
             execBlock(st.body, env);
           } finally {
@@ -3852,6 +4308,14 @@ function runPythonCode(source, ioContext = null) {
             }
             envSet(env, it.alias || it.module.split('.')[0], mod);
           }
+          if (recordTrace) {
+            pushTrace({
+              line: st.line,
+              event: 'exec',
+              label: `导入模块 ${st.items.map((i) => i.module).join(', ')}`,
+              env,
+            });
+          }
           break;
         }
         case 'ImportFrom': {
@@ -3867,6 +4331,14 @@ function runPythonCode(source, ioContext = null) {
             } else {
               throw new PyError('ImportError', `模块 '${st.module}' 中未找到 '${it.name}'`, st.line);
             }
+          }
+          if (recordTrace) {
+            pushTrace({
+              line: st.line,
+              event: 'exec',
+              label: `从 ${st.module} 导入 ${st.items.map((i) => i.name).join(', ')}`,
+              env,
+            });
           }
           break;
         }
@@ -3885,8 +4357,14 @@ function runPythonCode(source, ioContext = null) {
     if (err instanceof PyError) {
       const prefix = err.line ? `第 ${err.line} 行 · ` : '';
       stderr = `${err.pyTypeName}: ${prefix}${err.message}`;
+      if (recordTrace) {
+        pushTrace({ line: err.line || 1, event: 'error', label: `${err.pyTypeName}: ${err.message}`, env: globalEnv });
+      }
     } else {
       stderr = `RuntimeError: ${err?.message || String(err)}`;
+      if (recordTrace) {
+        pushTrace({ line: 1, event: 'error', label: stderr, env: globalEnv });
+      }
     }
   } finally {
     // Ensure any unclosed file handles flush cleanly at end of script
@@ -3902,13 +4380,18 @@ function runPythonCode(source, ioContext = null) {
     }
   }
 
-  return {
+  const baseResult = {
     stdout,
     stderr,
     elapsedMs: Math.max(0.1, Number((performance.now() - startMs).toFixed(2))),
     truncated,
     modifiedFiles,
   };
+  if (recordTrace) {
+    baseResult.trace = trace;
+    baseResult.truncatedTrace = truncatedTrace;
+  }
+  return baseResult;
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -3922,6 +4405,7 @@ export function mountPythonIDE(containerEl, context = {}) {
   const notify = typeof context.notify === 'function' ? context.notify : () => {};
   const setWindowTitle = typeof context.setWindowTitle === 'function' ? context.setWindowTitle : () => {};
   const openExplorer = typeof context.openExplorer === 'function' ? context.openExplorer : () => {};
+  const setPresentationMode = typeof context.setPresentationMode === 'function' ? context.setPresentationMode : null;
 
   const state = {
     tabs: [],
@@ -3936,6 +4420,29 @@ export function mountPythonIDE(containerEl, context = {}) {
     statusText: '就绪',
     tabIdSeq: 1,
     activeModal: null,
+    animEnabled: true,
+    demo: {
+      active: false,
+      playing: false,
+      finished: false,
+      speedMs: 650,
+      trace: [],
+      truncatedTrace: false,
+      index: -1,
+      visitedLines: new Set(),
+      execLine: null,
+      execEvent: 'exec',
+      inlineText: '',
+      timer: null,
+      prevSidebarOpen: true,
+      consoleEntryIdx: -1,
+      appliedFileSteps: new Set(),
+      result: null,
+      tabTitle: '',
+      elapsedMs: 0,
+      tabId: null,
+      modifiedApplied: [],
+    },
   };
 
   // Build Root Layout
@@ -3953,6 +4460,7 @@ export function mountPythonIDE(containerEl, context = {}) {
         <button type="button" class="pyide-btn" data-act="save" title="保存当前文件 (Ctrl+S)">${icons.save}<span>保存</span><span class="pyide-btn-kbd">Ctrl+S</span></button>
         <div class="pyide-toolbar-divider"></div>
         <button type="button" class="pyide-btn pyide-btn-run" data-act="run" title="运行当前脚本 (F5)">${icons.play}<span>运行</span><span class="pyide-btn-kbd">F5</span></button>
+        <button type="button" class="pyide-btn pyide-btn-anim is-active" data-act="toggle-anim" title="开启/关闭逐行运行动画" aria-label="切换逐行运行动画" aria-pressed="true">${icons.sparkles}<span>动画</span></button>
         <button type="button" class="pyide-btn" data-act="clear-out" title="清空输出控制台">${icons.trash}<span>清空输出</span></button>
       </div>
       <div class="pyide-toolbar-group">
@@ -3977,24 +4485,65 @@ export function mountPythonIDE(containerEl, context = {}) {
       <div class="pyide-main">
         <div class="pyide-tabbar" data-role="tabbar" role="tablist" aria-label="已打开的 Python 文件"></div>
 
+        <div class="pyide-demo-bar" data-role="demo-bar" role="toolbar" aria-label="逐行动画播放控制">
+          <div class="pyide-demo-group">
+            <span class="pyide-demo-live" data-role="demo-live" aria-hidden="true"></span>
+            <button type="button" class="pyide-demo-btn is-primary" data-demo="playpause" title="暂停或继续">${icons.pause}<span>暂停</span></button>
+            <button type="button" class="pyide-demo-btn pyide-demo-icon" data-demo="prev" title="上一步" aria-label="上一步">${icons.stepBack}</button>
+            <button type="button" class="pyide-demo-btn pyide-demo-icon" data-demo="next" title="下一步" aria-label="下一步">${icons.stepFwd}</button>
+            <button type="button" class="pyide-demo-btn pyide-demo-icon" data-demo="replay" title="从头重播" aria-label="从头重播">${icons.refresh}</button>
+          </div>
+          <div class="pyide-demo-group pyide-demo-mid">
+            <div class="pyide-demo-speeds" role="group" aria-label="播放速度">
+              <button type="button" class="pyide-speed-btn" data-speed="1100">0.5×</button>
+              <button type="button" class="pyide-speed-btn is-active" data-speed="650">1×</button>
+              <button type="button" class="pyide-speed-btn" data-speed="300">2×</button>
+            </div>
+            <div class="pyide-demo-progress" aria-hidden="true">
+              <div class="pyide-demo-progress-fill" data-role="demo-progress-fill"></div>
+            </div>
+            <span class="pyide-demo-count" data-role="demo-count">0 / 0</span>
+          </div>
+          <div class="pyide-demo-group">
+            <button type="button" class="pyide-demo-btn pyide-demo-exit" data-demo="exit" title="退出聚焦演示 (Esc)">退出聚焦</button>
+          </div>
+        </div>
+
         <div class="pyide-editor-wrap" data-role="editor-wrap">
-          <div class="pyide-gutter" data-role="gutter" aria-hidden="true">
-            <div class="pyide-gutter-inner" data-role="gutter-inner"></div>
+          <div class="pyide-code-pane" data-role="code-pane">
+            <div class="pyide-gutter" data-role="gutter" aria-hidden="true">
+              <div class="pyide-gutter-inner" data-role="gutter-inner"></div>
+            </div>
+            <div class="pyide-stage" data-role="stage">
+              <div class="pyide-active-line" data-role="active-line" aria-hidden="true"></div>
+              <div class="pyide-exec-line" data-role="exec-line" aria-hidden="true"></div>
+              <pre class="pyide-highlight-layer" data-role="highlight-pre" aria-hidden="true"><code class="pyide-highlight-code" data-role="highlight-code"></code></pre>
+              <textarea
+                class="pyide-textarea"
+                data-role="textarea"
+                aria-label="Python 代码编辑区"
+                spellcheck="false"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                wrap="off"
+              ></textarea>
+              <div class="pyide-inline-value" data-role="inline-value" aria-hidden="true"></div>
+            </div>
           </div>
-          <div class="pyide-stage" data-role="stage">
-            <div class="pyide-active-line" data-role="active-line" aria-hidden="true"></div>
-            <pre class="pyide-highlight-layer" data-role="highlight-pre" aria-hidden="true"><code class="pyide-highlight-code" data-role="highlight-code"></code></pre>
-            <textarea
-              class="pyide-textarea"
-              data-role="textarea"
-              aria-label="Python 代码编辑区"
-              spellcheck="false"
-              autocomplete="off"
-              autocorrect="off"
-              autocapitalize="off"
-              wrap="off"
-            ></textarea>
-          </div>
+
+          <aside class="pyide-vars-panel" data-role="vars-panel" aria-label="实时变量监视">
+            <div class="pyide-vars-header">
+              <span class="pyide-vars-title">实时变量监视</span>
+              <span class="pyide-vars-step" data-role="vars-step">等待运行</span>
+            </div>
+            <div class="pyide-vars-progress" aria-hidden="true">
+              <div class="pyide-vars-progress-fill" data-role="vars-progress-fill"></div>
+            </div>
+            <div class="pyide-vars-scroll" data-role="vars-body">
+              <div class="pyide-vars-empty">点击「运行」开始逐行动画演示，实时观察变量变化与输出流。</div>
+            </div>
+          </aside>
         </div>
 
         <div class="pyide-quickkeys" data-role="quickkeys" role="toolbar" aria-label="快捷输入键">
@@ -4055,13 +4604,27 @@ export function mountPythonIDE(containerEl, context = {}) {
     sidebarBackdrop: root.querySelector('[data-role="sidebar-backdrop"]'),
     tree: root.querySelector('[data-role="tree"]'),
     tabbar: root.querySelector('[data-role="tabbar"]'),
+    demoBar: root.querySelector('[data-role="demo-bar"]'),
+    demoLive: root.querySelector('[data-role="demo-live"]'),
+    demoPlayPause: root.querySelector('[data-demo="playpause"]'),
+    demoPrev: root.querySelector('[data-demo="prev"]'),
+    demoNext: root.querySelector('[data-demo="next"]'),
+    demoProgressFill: root.querySelector('[data-role="demo-progress-fill"]'),
+    demoCount: root.querySelector('[data-role="demo-count"]'),
+    editorWrap: root.querySelector('[data-role="editor-wrap"]'),
     activePath: root.querySelector('[data-role="active-path"]'),
     gutter: root.querySelector('[data-role="gutter"]'),
     gutterInner: root.querySelector('[data-role="gutter-inner"]'),
     activeLine: root.querySelector('[data-role="active-line"]'),
+    execLine: root.querySelector('[data-role="exec-line"]'),
+    inlineValue: root.querySelector('[data-role="inline-value"]'),
     highlightPre: root.querySelector('[data-role="highlight-pre"]'),
     highlightCode: root.querySelector('[data-role="highlight-code"]'),
     textarea: root.querySelector('[data-role="textarea"]'),
+    varsPanel: root.querySelector('[data-role="vars-panel"]'),
+    varsStep: root.querySelector('[data-role="vars-step"]'),
+    varsProgressFill: root.querySelector('[data-role="vars-progress-fill"]'),
+    varsBody: root.querySelector('[data-role="vars-body"]'),
     quickkeys: root.querySelector('[data-role="quickkeys"]'),
     splitter: root.querySelector('[data-role="splitter"]'),
     console: root.querySelector('[data-role="console"]'),
@@ -4072,6 +4635,7 @@ export function mountPythonIDE(containerEl, context = {}) {
     statusPos: root.querySelector('[data-role="status-pos"]'),
     statusLang: root.querySelector('[data-role="status-lang"]'),
     btnSidebar: root.querySelector('[data-act="toggle-sidebar"]'),
+    btnAnim: root.querySelector('[data-act="toggle-anim"]'),
     btnConsole: root.querySelector('.pyide-toolbar [data-act="toggle-console"]'),
   };
 
@@ -4232,14 +4796,36 @@ export function mountPythonIDE(containerEl, context = {}) {
     refs.sidebarBackdrop.classList.toggle('is-visible', state.sidebarOpen && isCompactLayout());
   }
 
+  function updateExecHighlightPosition() {
+    if (!refs.execLine || !refs.inlineValue) return;
+    const d = state.demo;
+    if (!d.active || !d.execLine) {
+      refs.execLine.classList.remove('is-visible');
+      refs.inlineValue.classList.remove('is-visible');
+      return;
+    }
+    const y = editorMetrics.padTop + (d.execLine - 1) * editorMetrics.lineHeight - refs.textarea.scrollTop;
+    refs.execLine.style.transform = `translateY(${y}px)`;
+    refs.inlineValue.style.transform = `translateY(${y}px)`;
+  }
+
   function updateGutterAndActiveLine() {
     const val = refs.textarea.value;
     const lineCount = val.split('\n').length;
     const { line, col } = getCursorLineCol();
+    const d = state.demo;
 
     let gutterHtml = '';
     for (let i = 1; i <= lineCount; i++) {
-      gutterHtml += `<div class="pyide-gutter-line${i === line ? ' is-active' : ''}">${i}</div>`;
+      const classes = ['pyide-gutter-line'];
+      if (d.active && i === d.execLine) {
+        classes.push('is-exec', `ev-${d.execEvent || 'exec'}`);
+      } else if (d.active && d.visitedLines.has(i)) {
+        classes.push('is-visited');
+      } else if (!d.active && i === line) {
+        classes.push('is-active');
+      }
+      gutterHtml += `<div class="${classes.join(' ')}">${i}</div>`;
     }
     refs.gutterInner.innerHTML = gutterHtml;
 
@@ -4248,6 +4834,7 @@ export function mountPythonIDE(containerEl, context = {}) {
 
     const y = editorMetrics.padTop + (line - 1) * editorMetrics.lineHeight - refs.textarea.scrollTop;
     refs.activeLine.style.transform = `translateY(${y}px)`;
+    updateExecHighlightPosition();
 
     refs.statusPos.textContent = `行 ${line}, 列 ${col}`;
   }
@@ -4262,6 +4849,7 @@ export function mountPythonIDE(containerEl, context = {}) {
     const { line } = getCursorLineCol();
     const y = editorMetrics.padTop + (line - 1) * editorMetrics.lineHeight - top;
     refs.activeLine.style.transform = `translateY(${y}px)`;
+    updateExecHighlightPosition();
   }
 
   function renderHighlight() {
@@ -4341,6 +4929,9 @@ export function mountPythonIDE(containerEl, context = {}) {
 
   function activateTab(tabId) {
     if (state.activeTabId === tabId) return;
+    if (state.demo.active && state.demo.tabId !== tabId) {
+      exitDemoMode();
+    }
     saveCurrentTabViewState();
     state.activeTabId = tabId;
     const tab = getActiveTab();
@@ -4431,6 +5022,9 @@ export function mountPythonIDE(containerEl, context = {}) {
       notify(`无法打开文件：${filePath}`, 'error');
       return null;
     }
+    if (state.demo.active) {
+      exitDemoMode();
+    }
     saveCurrentTabViewState();
     const tab = {
       id: state.tabIdSeq++,
@@ -4460,6 +5054,9 @@ export function mountPythonIDE(containerEl, context = {}) {
   }
 
   function newFile() {
+    if (state.demo.active) {
+      exitDemoMode();
+    }
     saveCurrentTabViewState();
     state.untitledCounter++;
     const tab = {
@@ -4686,6 +5283,456 @@ export function mountPythonIDE(containerEl, context = {}) {
     forceCloseTab(tabId);
   }
 
+  // ── Animated Line-by-Line Demo & Variable Watch Engine ───────────
+
+  const DEMO_EVENT_META = {
+    exec: { label: '执行语句', cls: 'ev-exec' },
+    assign: { label: '变量赋值', cls: 'ev-assign' },
+    print: { label: '输出', cls: 'ev-print' },
+    return: { label: '函数返回', cls: 'ev-return' },
+    call: { label: '函数调用', cls: 'ev-call' },
+    branch: { label: '分支 / 循环', cls: 'ev-branch' },
+    file_write: { label: '文件写入', cls: 'ev-file_write' },
+    file_read: { label: '文件读取', cls: 'ev-file_read' },
+    error: { label: '运行错误', cls: 'ev-error' },
+  };
+
+  function clearDemoTimer() {
+    if (state.demo.timer !== null) {
+      clearTimeout(state.demo.timer);
+      state.demo.timer = null;
+    }
+  }
+
+  function formatInlinePill(step) {
+    if (!step) return '';
+    if (step.event === 'error') return `错误: ${step.label.slice(0, 32)}`;
+    if (step.event === 'print' && step.stdoutDelta) {
+      const first = step.stdoutDelta.trim().split('\n')[0] || '';
+      return first ? `输出: ${first.slice(0, 28)}` : '输出换行';
+    }
+    if (step.fileEvent) {
+      const fe = step.fileEvent;
+      if (fe.op === 'read') return `已读取 ${fe.name}`;
+      if (fe.op === 'remove') return `已删除 ${fe.name}`;
+      if (fe.op === 'create') return `已创建 ${fe.name}`;
+      if (fe.op === 'append') return `已追加 ${fe.name}`;
+      return `已写入 ${fe.name}`;
+    }
+    if (step.event === 'return') return step.label.replace(/^返回\s+/, '← ').slice(0, 30);
+    if (step.changedVars && step.changedVars.length > 0) {
+      const c = step.changedVars[0];
+      return `${c.name} = ${c.value}`.slice(0, 32);
+    }
+    return step.label.slice(0, 30);
+  }
+
+  function ensureLineVisible(line) {
+    const ta = refs.textarea;
+    const viewH = ta.clientHeight || 200;
+    const lineTop = editorMetrics.padTop + (line - 1) * editorMetrics.lineHeight;
+    const lineBottom = lineTop + editorMetrics.lineHeight;
+    const curTop = ta.scrollTop;
+    const margin = Math.min(viewH * 0.28, editorMetrics.lineHeight * 3);
+    if (lineTop < curTop + margin || lineBottom > curTop + viewH - margin) {
+      const target = Math.max(0, lineTop - viewH * 0.36);
+      try {
+        ta.scrollTo({ top: target, behavior: 'smooth' });
+      } catch {
+        ta.scrollTop = target;
+      }
+    }
+  }
+
+  function applyFileEventToRealVfs(step) {
+    const d = state.demo;
+    if (!step?.fileEvent) return;
+    if (d.appliedFileSteps.has(step.index)) return;
+    const fe = step.fileEvent;
+    if (fe.op === 'read') return;
+    try {
+      if (fe.op === 'remove') {
+        if (getNode(fe.path)) deleteNode(fe.path);
+      } else {
+        writeFile(fe.path, fe.contentSnapshot ?? '');
+      }
+      d.appliedFileSteps.add(step.index);
+      if (!d.modifiedApplied.includes(fe.path)) {
+        d.modifiedApplied.push(fe.path);
+      }
+    } catch {
+      /* ignore safe VFS errors during playback */
+    }
+  }
+
+  function syncDemoConsoleToStep(targetIndex) {
+    const d = state.demo;
+    if (d.consoleEntryIdx < 0 || !state.outputs[d.consoleEntryIdx]) return;
+    const entry = state.outputs[d.consoleEntryIdx];
+    let accOut = '';
+    let errText = '';
+    for (let i = 0; i <= targetIndex && i < d.trace.length; i++) {
+      const s = d.trace[i];
+      if (s.stdoutDelta) accOut += s.stdoutDelta;
+      if (s.event === 'error') errText = d.result?.stderr || s.label;
+    }
+    const isEnd = targetIndex >= d.trace.length - 1;
+    // If trace was truncated, reveal final stdout & stderr when reaching the last recorded frame
+    if (isEnd && d.result) {
+      accOut = d.result.stdout || accOut;
+      if (d.result.stderr) errText = d.result.stderr;
+    }
+    entry.stdout = accOut;
+    entry.stderr = errText;
+    entry.kind = errText ? 'err' : 'ok';
+    const notes = [];
+    if (d.modifiedApplied.length > 0) {
+      notes.push(`文件已同步更新：${d.modifiedApplied.join('、')}`);
+    }
+    if (isEnd && d.truncatedTrace) {
+      notes.push('步骤较多，已展示前 350 步动画（完整结果已输出）');
+    }
+    entry.system = notes.join(' · ');
+    renderConsole();
+  }
+
+  function renderDemoBar() {
+    const d = state.demo;
+    refs.demoBar.classList.toggle('is-visible', d.active);
+    refs.editorWrap.classList.toggle('is-demo-active', d.active);
+    root.classList.toggle('is-demo-mode', d.active);
+    if (!d.active) return;
+
+    const total = d.trace.length;
+    const cur = total > 0 ? Math.max(0, d.index + 1) : 0;
+    const pct = total > 0 ? Math.min(100, Math.round((cur / total) * 100)) : 0;
+
+    refs.demoCount.textContent = `${cur} / ${total}`;
+    refs.demoProgressFill.style.width = `${pct}%`;
+    refs.demoLive.classList.toggle('is-playing', d.playing);
+    refs.demoLive.classList.toggle('is-error', d.execEvent === 'error');
+
+    if (d.finished) {
+      refs.demoPlayPause.innerHTML = `${icons.refresh}<span>重播</span>`;
+      refs.demoPlayPause.dataset.demo = 'replay';
+    } else if (d.playing) {
+      refs.demoPlayPause.innerHTML = `${icons.pause}<span>暂停</span>`;
+      refs.demoPlayPause.dataset.demo = 'playpause';
+    } else {
+      refs.demoPlayPause.innerHTML = `${icons.play}<span>继续</span>`;
+      refs.demoPlayPause.dataset.demo = 'playpause';
+    }
+    refs.demoPrev.disabled = d.index <= 0;
+    refs.demoNext.disabled = d.index >= total - 1;
+
+    refs.demoBar.querySelectorAll('.pyide-speed-btn').forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.dataset.speed) === d.speedMs);
+    });
+  }
+
+  function renderVarsPanel(step) {
+    const d = state.demo;
+    refs.varsPanel.classList.toggle('is-open', d.active);
+    if (!d.active) return;
+
+    const total = d.trace.length;
+    const cur = total > 0 ? Math.max(0, d.index + 1) : 0;
+    const pct = total > 0 ? Math.min(100, Math.round((cur / total) * 100)) : 0;
+    refs.varsStep.textContent = total > 0 ? `步骤 ${cur} / ${total}` : '无执行步骤';
+    refs.varsProgressFill.style.width = `${pct}%`;
+
+    if (!step) {
+      refs.varsBody.innerHTML = `<div class="pyide-vars-empty">当前脚本没有可播放的执行步骤。</div>`;
+      return;
+    }
+
+    const meta = DEMO_EVENT_META[step.event] || DEMO_EVENT_META.exec;
+    const changedMap = new Map((step.changedVars || []).map((c) => [c.name, c]));
+
+    const stackHtml = (step.callStack || ['<module>'])
+      .map((fnName) => `<span class="pyide-stack-pill">${escapeHtml(fnName)}</span>`)
+      .join('<span class="pyide-stack-arrow">→</span>');
+
+    const varsList = step.vars || [];
+    const varsHtml = varsList.length === 0
+      ? `<div class="pyide-vars-empty">当前作用域暂无用户变量</div>`
+      : varsList.map((v) => {
+        const ch = changedMap.get(v.name);
+        const cls = ch ? 'pyide-var-card is-changed' : 'pyide-var-card';
+        const diffHtml = ch
+          ? (ch.isNew
+            ? `<div class="pyide-var-diff is-new">新增变量</div>`
+            : `<div class="pyide-var-diff">${escapeHtml(ch.prevValue ?? '—')} → ${escapeHtml(v.value)}</div>`)
+          : '';
+        return `<div class="${cls}">
+          <div class="pyide-var-top">
+            <span class="pyide-var-name">${escapeHtml(v.name)}</span>
+            <span class="pyide-var-type">${escapeHtml(v.type)}</span>
+          </div>
+          <div class="pyide-var-val">${escapeHtml(v.value)}</div>
+          ${diffHtml}
+        </div>`;
+      }).join('');
+
+    const fileBadge = step.fileEvent
+      ? `<div class="pyide-step-file">📄 ${escapeHtml(step.fileEvent.path)}</div>`
+      : '';
+
+    refs.varsBody.innerHTML = `
+      <div class="pyide-step-card ${meta.cls}">
+        <div class="pyide-step-meta">
+          <span class="pyide-step-dot"></span>
+          <span class="pyide-step-kind">${escapeHtml(meta.label)}</span>
+          <span class="pyide-step-line">第 ${step.line} 行</span>
+        </div>
+        <div class="pyide-step-desc">${escapeHtml(step.label || '执行中')}</div>
+        ${fileBadge}
+      </div>
+      <div class="pyide-vars-section-label">调用栈</div>
+      <div class="pyide-callstack">${stackHtml}</div>
+      <div class="pyide-vars-section-label">变量状态 (${varsList.length})</div>
+      <div class="pyide-var-list">${varsHtml}</div>
+    `;
+  }
+
+  function applyDemoStep(idx, { animatePill = true, forward = true } = {}) {
+    const d = state.demo;
+    if (!d.active || d.trace.length === 0) return;
+    const clamped = Math.max(0, Math.min(d.trace.length - 1, idx));
+    d.index = clamped;
+    const step = d.trace[clamped];
+
+    // Rebuild visited line trail up to current step so prev/next stay accurate
+    d.visitedLines.clear();
+    for (let i = 0; i < clamped; i++) {
+      d.visitedLines.add(d.trace[i].line);
+    }
+
+    d.execLine = step.line;
+    d.execEvent = step.event || 'exec';
+    d.inlineText = formatInlinePill(step);
+
+    if (forward) {
+      applyFileEventToRealVfs(step);
+    }
+
+    const evCls = `ev-${d.execEvent}`;
+    refs.execLine.className = `pyide-exec-line is-visible ${evCls}`;
+    refs.inlineValue.className = `pyide-inline-value is-visible ${evCls}`;
+    refs.inlineValue.textContent = d.inlineText;
+    if (animatePill) {
+      refs.inlineValue.classList.remove('is-pop');
+      // Force reflow so pill slide-in replays crisply on each step
+      void refs.inlineValue.offsetWidth;
+      refs.inlineValue.classList.add('is-pop');
+    }
+
+    updateGutterAndActiveLine();
+    ensureLineVisible(step.line);
+    syncDemoConsoleToStep(clamped);
+    renderVarsPanel(step);
+    renderDemoBar();
+
+    if (clamped >= d.trace.length - 1) {
+      d.playing = false;
+      d.finished = true;
+      clearDemoTimer();
+      const hasErr = Boolean(d.result?.stderr);
+      refs.consoleMeta.textContent = hasErr
+        ? `运行出错 · ${d.elapsedMs} ms`
+        : `演示完成 · ${d.elapsedMs} ms`;
+      refs.consoleMeta.className = `pyide-console-meta ${hasErr ? 'is-err' : 'is-ok'}`;
+      state.statusKind = hasErr ? 'err' : 'ok';
+      state.statusText = hasErr ? '运行出错' : '演示完成';
+      updateStatusBar();
+      renderDemoBar();
+    } else {
+      refs.consoleMeta.textContent = `逐行演示中 · ${clamped + 1}/${d.trace.length}`;
+      refs.consoleMeta.className = 'pyide-console-meta';
+    }
+  }
+
+  function scheduleNextDemoTick() {
+    clearDemoTimer();
+    const d = state.demo;
+    if (!d.active || !d.playing || d.finished) return;
+    d.timer = setTimeout(() => {
+      d.timer = null;
+      if (destroyed || !d.active || !d.playing) return;
+      if (d.index < d.trace.length - 1) {
+        applyDemoStep(d.index + 1, { animatePill: true, forward: true });
+        scheduleNextDemoTick();
+      }
+    }, d.speedMs);
+  }
+
+  function startAnimatedRun(tab) {
+    clearDemoTimer();
+    const d = state.demo;
+    if (!d.active) {
+      d.prevSidebarOpen = state.sidebarOpen;
+    }
+    if (state.sidebarOpen) {
+      setSidebarOpen(false);
+    }
+    setConsoleOpen(true);
+    setPresentationMode?.(true);
+
+    const scriptDir = tab.path ? dirname(tab.path) : '/文档/Python项目';
+    const realVfs = { getNode, readFile, writeFile, listDir, deleteNode };
+    const stagedVfs = createStagedVfsOverlay(realVfs);
+    const result = runPythonCode(tab.content, { cwd: scriptDir, vfs: stagedVfs }, { recordTrace: true });
+
+    d.active = true;
+    d.playing = true;
+    d.finished = false;
+    d.trace = result.trace || [];
+    d.truncatedTrace = Boolean(result.truncatedTrace);
+    d.index = -1;
+    d.visitedLines.clear();
+    d.appliedFileSteps.clear();
+    d.modifiedApplied = [];
+    d.execLine = null;
+    d.execEvent = 'exec';
+    d.inlineText = '';
+    d.result = result;
+    d.tabTitle = tab.title;
+    d.elapsedMs = result.elapsedMs;
+    d.tabId = tab.id;
+
+    state.statusKind = 'running';
+    state.statusText = '逐行演示中...';
+    updateStatusBar();
+
+    // Reserve a live console block updated incrementally on each step
+    appendConsoleEntry({
+      kind: 'ok',
+      title: `${tab.title}（逐行动画）`,
+      time: formatTimeNow(),
+      elapsedMs: result.elapsedMs,
+      stdout: '',
+      stderr: '',
+      system: '',
+    });
+    d.consoleEntryIdx = state.outputs.length - 1;
+
+    renderDemoBar();
+    renderVarsPanel(null);
+    refreshEditorMetrics();
+
+    if (d.trace.length === 0) {
+      d.playing = false;
+      d.finished = true;
+      syncDemoConsoleToStep(0);
+      renderDemoBar();
+      return result;
+    }
+
+    applyDemoStep(0, { animatePill: true, forward: true });
+    scheduleNextDemoTick();
+    return result;
+  }
+
+  function toggleDemoPlayPause() {
+    const d = state.demo;
+    if (!d.active || d.finished) return;
+    d.playing = !d.playing;
+    if (d.playing) {
+      state.statusKind = 'running';
+      state.statusText = '逐行演示中...';
+      updateStatusBar();
+      scheduleNextDemoTick();
+    } else {
+      clearDemoTimer();
+      state.statusKind = 'ready';
+      state.statusText = '已暂停';
+      updateStatusBar();
+    }
+    renderDemoBar();
+  }
+
+  function stepDemo(delta) {
+    const d = state.demo;
+    if (!d.active || d.trace.length === 0) return;
+    d.playing = false;
+    clearDemoTimer();
+    const target = Math.max(0, Math.min(d.trace.length - 1, d.index + delta));
+    d.finished = target >= d.trace.length - 1;
+    if (!d.finished) {
+      state.statusKind = 'ready';
+      state.statusText = '单步调试';
+      updateStatusBar();
+    }
+    applyDemoStep(target, { animatePill: true, forward: delta > 0 });
+  }
+
+  function setDemoSpeed(ms) {
+    const allowed = new Set([1100, 650, 300]);
+    if (!allowed.has(ms)) return;
+    state.demo.speedMs = ms;
+    renderDemoBar();
+    if (state.demo.active && state.demo.playing && !state.demo.finished) {
+      scheduleNextDemoTick();
+    }
+  }
+
+  function replayDemo() {
+    const tab = getActiveTab();
+    if (!tab) return;
+    tab.content = refs.textarea.value;
+    startAnimatedRun(tab);
+  }
+
+  function exitDemoMode({ restorePresentation = true } = {}) {
+    clearDemoTimer();
+    const d = state.demo;
+    const wasActive = d.active;
+    if (!wasActive) return;
+
+    const wasFinished = d.finished;
+    const shown = Math.max(0, d.index + 1);
+    const total = d.trace.length;
+    const elapsed = d.elapsedMs;
+    const hasErr = Boolean(d.result?.stderr);
+
+    d.active = false;
+    d.playing = false;
+    d.finished = false;
+    d.execLine = null;
+    d.inlineText = '';
+    d.visitedLines.clear();
+
+    refs.execLine.classList.remove('is-visible');
+    refs.inlineValue.classList.remove('is-visible');
+    refs.demoBar.classList.remove('is-visible');
+    refs.varsPanel.classList.remove('is-open');
+    refs.editorWrap.classList.remove('is-demo-active');
+    root.classList.remove('is-demo-mode');
+
+    if (refs.consoleMeta.textContent.startsWith('逐行演示中')) {
+      if (wasFinished || (total > 0 && shown >= total)) {
+        refs.consoleMeta.textContent = hasErr ? `运行出错 · ${elapsed} ms` : `执行完成 · ${elapsed} ms`;
+        refs.consoleMeta.className = `pyide-console-meta ${hasErr ? 'is-err' : 'is-ok'}`;
+      } else {
+        refs.consoleMeta.textContent = `演示已结束 · ${shown}/${total} 步`;
+        refs.consoleMeta.className = 'pyide-console-meta';
+      }
+    }
+
+    if (!isCompactLayout() && d.prevSidebarOpen) {
+      setSidebarOpen(true);
+    }
+    updateGutterAndActiveLine();
+    if (state.statusKind === 'running' || state.statusText === '已暂停' || state.statusText === '单步调试') {
+      state.statusKind = 'ready';
+      state.statusText = '就绪';
+      updateStatusBar();
+    }
+    if (restorePresentation) {
+      setPresentationMode?.(false);
+    }
+  }
+
   function runActive() {
     const tab = getActiveTab();
     if (!tab) return null;
@@ -4694,6 +5741,11 @@ export function mountPythonIDE(containerEl, context = {}) {
       return null;
     }
     tab.content = refs.textarea.value;
+    if (state.animEnabled) {
+      return startAnimatedRun(tab);
+    }
+
+    if (state.demo.active) exitDemoMode();
     setConsoleOpen(true);
 
     state.statusKind = 'running';
@@ -4733,6 +5785,7 @@ export function mountPythonIDE(containerEl, context = {}) {
 
   function clearConsole() {
     state.outputs = [];
+    state.demo.consoleEntryIdx = -1;
     refs.consoleMeta.textContent = '等待运行';
     refs.consoleMeta.className = 'pyide-console-meta';
     renderConsole();
@@ -4883,6 +5936,9 @@ export function mountPythonIDE(containerEl, context = {}) {
   // ── Event Handlers ──────────────────────────────────────────────
 
   function handleInput() {
+    if (state.demo.active) {
+      exitDemoMode();
+    }
     const tab = getActiveTab();
     if (tab) {
       tab.content = refs.textarea.value;
@@ -4895,6 +5951,12 @@ export function mountPythonIDE(containerEl, context = {}) {
   function handleKeydown(e) {
     const isMod = e.ctrlKey || e.metaKey;
 
+    if (e.key === 'Escape' && !state.activeModal && state.demo.active) {
+      e.preventDefault();
+      e.stopPropagation();
+      exitDemoMode();
+      return;
+    }
     if (e.key === 'F5') {
       e.preventDefault();
       e.stopPropagation();
@@ -4945,6 +6007,23 @@ export function mountPythonIDE(containerEl, context = {}) {
       return;
     }
 
+    const demoBtn = e.target.closest('[data-demo]');
+    if (demoBtn) {
+      const act = demoBtn.dataset.demo;
+      if (act === 'playpause') toggleDemoPlayPause();
+      else if (act === 'prev') stepDemo(-1);
+      else if (act === 'next') stepDemo(1);
+      else if (act === 'replay') replayDemo();
+      else if (act === 'exit') exitDemoMode();
+      return;
+    }
+
+    const speedBtn = e.target.closest('[data-speed]');
+    if (speedBtn) {
+      setDemoSpeed(Number(speedBtn.dataset.speed));
+      return;
+    }
+
     const qkeyBtn = e.target.closest('.pyide-qkey');
     if (qkeyBtn) {
       const action = qkeyBtn.dataset.qkey;
@@ -4975,7 +6054,12 @@ export function mountPythonIDE(containerEl, context = {}) {
         openExplorer(active?.path ? dirname(active.path) : '/文档/Python项目');
       } else if (act === 'save') saveActive();
       else if (act === 'run') runActive();
-      else if (act === 'clear-out') clearConsole();
+      else if (act === 'toggle-anim') {
+        state.animEnabled = !state.animEnabled;
+        refs.btnAnim.classList.toggle('is-active', state.animEnabled);
+        refs.btnAnim.setAttribute('aria-pressed', String(state.animEnabled));
+        notify(state.animEnabled ? '已开启逐行运行动画' : '已切换为即时运行', 'info');
+      } else if (act === 'clear-out') clearConsole();
       else if (act === 'toggle-console') setConsoleOpen(!state.consoleOpen);
       else if (act === 'refresh-tree') renderSidebar();
       return;
@@ -5213,6 +6297,10 @@ export function mountPythonIDE(containerEl, context = {}) {
   function destroy() {
     destroyed = true;
     cancelPendingFocus();
+    clearDemoTimer();
+    if (state.demo.active) {
+      exitDemoMode({ restorePresentation: true });
+    }
     endSplitterDrag();
     closeModal(false);
     if (resizeObserver) {

@@ -79,6 +79,7 @@ export function createWindowManager({
   onStateChange,
   onMinimizeEffect,
   onRestoreEffect,
+  onPresentationChange,
 }) {
   const windows = new Map();
   let nextZ = 20;
@@ -86,6 +87,15 @@ export function createWindowManager({
   let cascadeIndex = 0;
   let focusedId = null;
   let desktopRestoreIds = null;
+
+  // Presentation / Focus Stage state
+  let presentingWinId = null;
+  let savedPresentationState = null;
+
+  const presentationScrim = document.createElement('div');
+  presentationScrim.className = 'win-presentation-scrim';
+  presentationScrim.setAttribute('aria-hidden', 'true');
+  layerEl.appendChild(presentationScrim);
 
   // Shared Snap Layouts Flyout
   const snapFlyout = document.createElement('div');
@@ -159,22 +169,157 @@ export function createWindowManager({
     return clampRect({ left: baseLeft, top: baseTop, width: w, height: h }, minW, minH);
   }
 
-  function applyRect(win, rect, withAnim = false) {
+  function applyRect(win, rect, withAnim = false, animMode = 'default') {
     const el = win.el;
+    clearTimeout(win.geomTimer);
+    el.classList.remove('is-geometry-animating', 'is-cinema-animating', 'is-cinema-exiting');
     if (withAnim) {
-      el.classList.add('is-geometry-animating');
-      clearTimeout(win.geomTimer);
+      const cls =
+        animMode === 'cinema'
+          ? 'is-cinema-animating'
+          : animMode === 'cinema-exit'
+            ? 'is-cinema-exiting'
+            : 'is-geometry-animating';
+      const dur = animMode === 'cinema' ? 520 : animMode === 'cinema-exit' ? 460 : 280;
+      el.classList.add(cls);
       win.geomTimer = setTimeout(() => {
-        el.classList.remove('is-geometry-animating');
-      }, 280);
-    } else {
-      el.classList.remove('is-geometry-animating');
+        el.classList.remove(cls);
+      }, dur);
     }
     el.style.left = `${Math.round(rect.left)}px`;
     el.style.top = `${Math.round(rect.top)}px`;
     el.style.width = `${Math.round(rect.width)}px`;
     el.style.height = `${Math.round(rect.height)}px`;
     win.rect = { ...rect };
+  }
+
+  function getPresentationRect() {
+    const wa = getWorkArea();
+    if (window.innerWidth <= 768) {
+      return {
+        isMobileMax: true,
+        rect: { left: 0, top: 0, width: wa.width, height: wa.height },
+      };
+    }
+    const width = Math.round(Math.min(1260, Math.max(380, window.innerWidth - 56), Math.max(320, wa.width - 28)));
+    const height = Math.round(Math.min(780, Math.max(300, wa.height - 36)));
+    const left = Math.round((wa.width - width) / 2);
+    const top = Math.round((wa.height - height) / 2);
+    return {
+      isMobileMax: false,
+      rect: { left, top, width, height },
+    };
+  }
+
+  function syncPresentationBackground() {
+    for (const w of windows.values()) {
+      const isBg = presentingWinId !== null && w.id !== presentingWinId && !w.closing;
+      w.el.classList.toggle('is-presenting-bg', isBg);
+      w.el.classList.toggle('is-presenting-stage', w.id === presentingWinId && !w.closing);
+    }
+  }
+
+  function enterPresentation(winId) {
+    const win = windows.get(winId);
+    if (!win || win.closing) return false;
+    hideSnapFlyout(true);
+
+    if (presentingWinId && presentingWinId !== winId) {
+      exitPresentation(presentingWinId);
+    }
+
+    if (win.minimized) {
+      restoreWindow(winId);
+    }
+
+    if (presentingWinId !== winId) {
+      savedPresentationState = {
+        rect: { ...win.rect },
+        restoreRect: win.restoreRect ? { ...win.restoreRect } : { ...win.rect },
+        isMaximized: win.maximized,
+        isSnapped: Boolean(win.snapped),
+        snapZone: win.snapped ? { ...win.snapped } : null,
+      };
+      presentingWinId = winId;
+    }
+
+    // Guarantee strict layering: all bg windows <= nextZ - 2 < scrim (nextZ - 1) < presenting win (nextZ)
+    nextZ += 2;
+    presentationScrim.style.zIndex = String(nextZ - 1);
+    win.zIndex = nextZ;
+    win.el.style.zIndex = String(win.zIndex);
+    focusedId = win.id;
+    desktopRestoreIds = null;
+
+    const stage = getPresentationRect();
+    win.snapped = null;
+    win.el.classList.remove('is-snapped');
+    if (stage.isMobileMax) {
+      win.maximized = true;
+      win.el.classList.add('is-maximized');
+    } else {
+      win.maximized = false;
+      win.el.classList.remove('is-maximized');
+    }
+    updateMaximizeButton(win);
+    applyRect(win, stage.rect, true, 'cinema');
+
+    presentationScrim.classList.add('is-open');
+    syncPresentationBackground();
+    updateFocusStyles();
+    onPresentationChange?.(true, win.id);
+    emitState();
+    return true;
+  }
+
+  function exitPresentation(winId = null, opts = {}) {
+    if (!presentingWinId) return false;
+    if (winId && winId !== presentingWinId) return false;
+
+    const prevId = presentingWinId;
+    const saved = savedPresentationState;
+    presentingWinId = null;
+    savedPresentationState = null;
+
+    presentationScrim.classList.remove('is-open');
+    const win = windows.get(prevId);
+    if (win && !win.closing && !opts.skipRestoreGeom && saved) {
+      const wa = getWorkArea();
+      win.restoreRect = saved.restoreRect ? { ...saved.restoreRect } : { ...saved.rect };
+      if (saved.isMaximized || window.innerWidth <= 768) {
+        win.maximized = true;
+        win.snapped = null;
+        win.el.classList.add('is-maximized');
+        win.el.classList.remove('is-snapped');
+        applyRect(win, { left: 0, top: 0, width: wa.width, height: wa.height }, true, 'cinema-exit');
+      } else if (saved.isSnapped && saved.snapZone) {
+        win.maximized = false;
+        win.snapped = { ...saved.snapZone };
+        win.el.classList.remove('is-maximized');
+        win.el.classList.add('is-snapped');
+        applyRect(win, {
+          left: Math.round(saved.snapZone.rx * wa.width),
+          top: Math.round(saved.snapZone.ry * wa.height),
+          width: Math.round(saved.snapZone.rw * wa.width),
+          height: Math.round(saved.snapZone.rh * wa.height),
+        }, true, 'cinema-exit');
+      } else {
+        win.maximized = false;
+        win.snapped = null;
+        win.el.classList.remove('is-maximized', 'is-snapped');
+        applyRect(win, clampRect(saved.rect, win.minW, win.minH), true, 'cinema-exit');
+      }
+      updateMaximizeButton(win);
+    }
+
+    syncPresentationBackground();
+    onPresentationChange?.(false, prevId);
+    emitState();
+    return true;
+  }
+
+  function isPresenting() {
+    return presentingWinId !== null;
   }
 
   function emitState() {
@@ -300,6 +445,9 @@ export function createWindowManager({
   function minimizeWindow(winId) {
     const win = windows.get(winId);
     if (!win || win.minimized || win.closing) return;
+    if (presentingWinId === winId) {
+      exitPresentation(winId, { skipRestoreGeom: true });
+    }
     hideSnapFlyout(true);
     const { dx, dy } = computeMinimizeDelta(win);
     win.minimized = true;
@@ -361,6 +509,9 @@ export function createWindowManager({
   function maximizeWindow(winId) {
     const win = windows.get(winId);
     if (!win || win.closing) return;
+    if (presentingWinId === winId) {
+      exitPresentation(winId, { skipRestoreGeom: true });
+    }
     hideSnapFlyout(true);
     if (!win.maximized && !win.snapped) {
       win.restoreRect = { ...win.rect };
@@ -400,6 +551,9 @@ export function createWindowManager({
   function snapWindowToZone(winId, zone) {
     const win = windows.get(winId);
     if (!win || win.closing) return;
+    if (presentingWinId === winId) {
+      exitPresentation(winId, { skipRestoreGeom: true });
+    }
     if (!win.maximized && !win.snapped) {
       win.restoreRect = { ...win.rect };
     }
@@ -422,6 +576,9 @@ export function createWindowManager({
   function closeWindow(winId) {
     const win = windows.get(winId);
     if (!win || win.closing) return;
+    if (presentingWinId === winId) {
+      exitPresentation(winId, { skipRestoreGeom: true });
+    }
     hideSnapFlyout(true);
     win.closing = true;
     clearTimeout(win.geomTimer);
@@ -492,6 +649,9 @@ export function createWindowManager({
       }
 
       didMove = true;
+      if (presentingWinId === win.id) {
+        exitPresentation(win.id, { skipRestoreGeom: true });
+      }
       if (!win.el.classList.contains('is-dragging')) {
         win.el.classList.add('is-dragging');
         if (win.maximized || win.snapped) {
@@ -663,6 +823,9 @@ export function createWindowManager({
   }
 
   function openWindow(opts) {
+    if (presentingWinId) {
+      exitPresentation();
+    }
     const id = opts.id || `win-${seqId++}`;
     const appId = opts.appId || 'app';
     const minW = opts.minWidth || 420;
@@ -952,13 +1115,26 @@ export function createWindowManager({
     }
   }
 
-  // Re-clamp windows on viewport resize
+  // Re-clamp windows on viewport resize / orientationchange
   const onResize = () => {
     hideSnapFlyout(true);
     const wa = getWorkArea();
     for (const win of windows.values()) {
       if (win.closing) continue;
-      if (win.maximized) {
+      if (presentingWinId === win.id) {
+        const stage = getPresentationRect();
+        win.snapped = null;
+        win.el.classList.remove('is-snapped');
+        if (stage.isMobileMax) {
+          win.maximized = true;
+          win.el.classList.add('is-maximized');
+        } else {
+          win.maximized = false;
+          win.el.classList.remove('is-maximized');
+        }
+        updateMaximizeButton(win);
+        applyRect(win, stage.rect, false);
+      } else if (win.maximized) {
         applyRect(win, { left: 0, top: 0, width: wa.width, height: wa.height }, false);
       } else if (win.snapped) {
         applyRect(win, {
@@ -1002,10 +1178,17 @@ export function createWindowManager({
     toggleShowDesktop,
     closeAll,
     hideSnapFlyout,
+    enterPresentation,
+    exitPresentation,
+    isPresenting,
     destroy: () => {
+      if (presentingWinId) {
+        exitPresentation(presentingWinId, { skipRestoreGeom: true });
+      }
       clearTimeout(orientTimer);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onOrientationChange);
+      presentationScrim.remove();
       snapFlyout.remove();
     },
   };
