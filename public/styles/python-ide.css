@@ -2327,3 +2327,935 @@
   }
 }
 
+/* ══════════════════════════════════════════════════════════════════
+   Fullscreen Deep-Dark Cinema Execution Stage (Run Button Flood)
+   ══════════════════════════════════════════════════════════════════ */
+
+.pyide-cinema-flood {
+  position: fixed;
+  z-index: 1190;
+  pointer-events: none;
+  opacity: 0;
+  background: #107c10;
+  border: 2px solid #34d399;
+  border-radius: 6px;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45), 0 18px 48px rgba(0, 0, 0, 0.35);
+  box-sizing: border-box;
+  will-change: left, top, width, height, border-radius, background-color, border-color, opacity;
+  transition:
+    left 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 480ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 360ms ease,
+    box-shadow 480ms ease,
+    opacity 420ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.pyide-cinema-flood.is-instant {
+  transition: none !important;
+}
+
+.pyide-cinema-flood.is-expanded {
+  background: #070a0f;
+  border-color: #070a0f;
+  box-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
+}
+
+.pyide-cinema-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(ellipse 90% 60% at 32% 18%, rgba(30, 64, 175, 0.14) 0%, transparent 65%),
+    radial-gradient(ellipse 65% 50% at 88% 72%, rgba(16, 185, 129, 0.08) 0%, transparent 60%),
+    #070a0f;
+  color: #e6edf3;
+  font-family: var(--win-font, 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif);
+  opacity: 0;
+  transform: scale(0.985);
+  pointer-events: none;
+  overflow: hidden;
+  transition:
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pyide-cinema-overlay.is-open {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+/* Top Playback Bar */
+.pyide-cinema-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) calc(18px + env(safe-area-inset-right, 0px)) 8px calc(18px + env(safe-area-inset-left, 0px));
+  background: rgba(13, 18, 28, 0.92);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.pyide-cinema-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.pyide-cinema-brand .pyide-tab-icon {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.pyide-cinema-file {
+  font-family: var(--pyide-font-code);
+  font-size: 14px;
+  font-weight: 600;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pyide-cinema-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  color: #6ee7b7;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pyide-cinema-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+}
+
+.pyide-cinema-dot.is-playing {
+  animation: pyide-demo-pulse 1.2s ease-in-out infinite;
+}
+
+.pyide-cinema-dot.is-error {
+  background: #f87171;
+  box-shadow: 0 0 8px #f87171;
+  animation: none;
+}
+
+.pyide-cinema-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.pyide-cinema-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 90ms ease;
+}
+
+.pyide-cinema-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.pyide-cinema-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.pyide-cinema-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pyide-cinema-btn:hover:not(:disabled) {
+    background: rgba(51, 65, 85, 0.88);
+    border-color: rgba(148, 163, 184, 0.42);
+    color: #ffffff;
+  }
+}
+
+.pyide-cinema-btn.is-icon {
+  width: 34px;
+  padding: 0;
+}
+
+.pyide-cinema-btn.is-primary {
+  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(22, 163, 74, 0.28);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pyide-cinema-btn.is-primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+    border-color: rgba(134, 239, 172, 0.65);
+  }
+}
+
+.pyide-cinema-btn.is-exit {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pyide-cinema-btn.is-exit:hover {
+    background: rgba(239, 68, 68, 0.28);
+    border-color: rgba(248, 113, 113, 0.6);
+    color: #fef2f2;
+  }
+}
+
+.pyide-cinema-speeds {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.pyide-cinema-speed {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #94a3b8;
+  font-family: var(--pyide-font-code);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.pyide-cinema-speed.is-active {
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+
+.pyide-cinema-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pyide-cinema-progress {
+  width: 82px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.pyide-cinema-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981 0%, #38bdf8 100%);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+  transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pyide-cinema-count {
+  font-family: var(--pyide-font-code);
+  font-size: 12px;
+  color: #cbd5e1;
+  min-width: 52px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Main 2/3 Code + 1/3 Variables Split Stage */
+.pyide-cinema-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.pyide-cinema-left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+.pyide-cinema-code-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 26px 28px 34px 20px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+}
+
+.pyide-cinema-code-scroll::-webkit-scrollbar,
+.pyide-cinema-vars-body::-webkit-scrollbar,
+.pyide-cinema-console-body::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.pyide-cinema-code-scroll::-webkit-scrollbar-thumb,
+.pyide-cinema-vars-body::-webkit-scrollbar-thumb,
+.pyide-cinema-console-body::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border: 3px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+
+.pyide-cinema-code-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 90px;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+
+/* Individual Luminous Code Line — Active Line Scales Larger! */
+.pyide-cinema-line {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 3px 16px 3px 12px;
+  border-radius: 10px;
+  border-left: 3px solid transparent;
+  font-family: var(--pyide-font-code);
+  font-size: clamp(17.5px, 1.48vw, 22px);
+  line-height: 1.62;
+  color: #e6edf3;
+  white-space: pre;
+  transform-origin: left center;
+  transform: scale(1) translateX(0);
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 220ms ease,
+    border-color 220ms ease,
+    box-shadow 260ms ease;
+  font-variant-ligatures: none;
+  position: relative;
+}
+
+.pyide-cinema-ln {
+  flex: 0 0 auto;
+  min-width: 2.2ch;
+  text-align: right;
+  color: rgba(148, 163, 184, 0.56);
+  font-size: 0.78em;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+  transition: color 200ms ease, transform 220ms ease;
+}
+
+.pyide-cinema-code-text {
+  flex: 0 0 auto;
+}
+
+.pyide-cinema-line.is-visited .pyide-cinema-ln {
+  color: #60a5fa;
+}
+
+/* High-Contrast Luminous Dark Syntax Tokens (ALL lines brightly lit!) */
+.pyide-cinema-overlay .py-tok-kw { color: #79c0ff; font-weight: 600; }
+.pyide-cinema-overlay .py-tok-ctrl { color: #d2a8ff; font-weight: 600; }
+.pyide-cinema-overlay .py-tok-str { color: #7ee787; }
+.pyide-cinema-overlay .py-tok-doc { color: #8be9a2; font-style: italic; }
+.pyide-cinema-overlay .py-tok-esc { color: #ff7b72; font-weight: 600; }
+.pyide-cinema-overlay .py-tok-fbrace { color: #ffa657; font-weight: 700; }
+.pyide-cinema-overlay .py-tok-fspec { color: #ff7b72; }
+.pyide-cinema-overlay .py-tok-comment { color: #9aa5b5; font-style: italic; }
+.pyide-cinema-overlay .py-tok-num { color: #79c0ff; font-weight: 500; }
+.pyide-cinema-overlay .py-tok-builtin { color: #ffa657; font-weight: 500; }
+.pyide-cinema-overlay .py-tok-decorator { color: #f2cc60; }
+.pyide-cinema-overlay .py-tok-defname { color: #56d4dd; font-weight: 700; }
+.pyide-cinema-overlay .py-tok-classname { color: #7ee787; font-weight: 700; }
+.pyide-cinema-overlay .py-tok-call { color: #a5d6ff; }
+.pyide-cinema-overlay .py-tok-self { color: #ff9bce; font-style: italic; }
+.pyide-cinema-overlay .py-tok-op { color: #cbd5e1; }
+.pyide-cinema-overlay .py-tok-punct { color: #94a3b8; }
+
+/* Executing Line — Enlarges & Illuminates! */
+.pyide-cinema-line.is-active {
+  z-index: 2;
+  margin: 6px 0;
+  padding: 7px 18px 7px 14px;
+  transform: scale(1.075) translateX(6px);
+  border-left-width: 4px;
+  border-left-color: #38bdf8;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.25) 0%, rgba(37, 99, 235, 0.14) 55%, rgba(15, 23, 42, 0.12) 100%);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(56, 189, 248, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  text-shadow: 0 0 14px rgba(226, 232, 240, 0.22);
+}
+
+.pyide-cinema-line.is-active .pyide-cinema-ln {
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.pyide-cinema-line.is-active.ev-print,
+.pyide-cinema-line.is-active.ev-return {
+  border-left-color: #34d399;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.26) 0%, rgba(5, 150, 105, 0.12) 58%, rgba(15, 23, 42, 0.10) 100%);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(52, 211, 153, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.pyide-cinema-line.is-active.ev-file_write,
+.pyide-cinema-line.is-active.ev-file_read {
+  border-left-color: #fbbf24;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.26) 0%, rgba(217, 119, 6, 0.12) 58%, rgba(15, 23, 42, 0.10) 100%);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(251, 191, 36, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.pyide-cinema-line.is-active.ev-call {
+  border-left-color: #818cf8;
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.28) 0%, rgba(67, 56, 202, 0.13) 58%, rgba(15, 23, 42, 0.10) 100%);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(129, 140, 248, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.pyide-cinema-line.is-active.ev-error {
+  border-left-color: #f87171;
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.30) 0%, rgba(185, 28, 28, 0.14) 58%, rgba(15, 23, 42, 0.10) 100%);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(248, 113, 113, 0.40),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.pyide-cinema-pill {
+  flex: 0 0 auto;
+  display: inline-block;
+  margin-left: 14px;
+  padding: 2px 10px;
+  max-width: 300px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #bae6fd;
+  font-family: var(--pyide-font-code);
+  font-size: 0.66em;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: pyide-cinema-pill-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pyide-cinema-line.ev-print .pyide-cinema-pill,
+.pyide-cinema-line.ev-return .pyide-cinema-pill {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #a7f3d0;
+}
+
+.pyide-cinema-line.ev-file_write .pyide-cinema-pill,
+.pyide-cinema-line.ev-file_read .pyide-cinema-pill {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.pyide-cinema-line.ev-error .pyide-cinema-pill {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.48);
+  color: #fecaca;
+}
+
+@keyframes pyide-cinema-pill-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+/* Dark Output Console at Bottom of Left 2/3 */
+.pyide-cinema-console {
+  flex: 0 0 auto;
+  height: clamp(128px, 22vh, 190px);
+  display: flex;
+  flex-direction: column;
+  background: #06090e;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pyide-cinema-console-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.55);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.10);
+}
+
+.pyide-cinema-console-status {
+  font-family: var(--pyide-font-code);
+  font-size: 11.5px;
+  color: #7dd3fc;
+}
+
+.pyide-cinema-console-status.is-ok { color: #6ee7b7; }
+.pyide-cinema-console-status.is-err { color: #fca5a5; }
+
+.pyide-cinema-console-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 18px 14px;
+  font-family: var(--pyide-font-code);
+  font-size: 13.5px;
+  line-height: 1.6;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.pyide-cinema-console-empty {
+  color: #64748b;
+  font-style: italic;
+}
+
+.pyide-cinema-out {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #d1fae5;
+}
+
+.pyide-cinema-err {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #fca5a5;
+}
+
+.pyide-cinema-sys {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #fcd34d;
+}
+
+/* Right 1/3 Live Variable State Panel */
+.pyide-cinema-vars {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: linear-gradient(180deg, #0e141f 0%, #0b1018 100%);
+  border-left: 1px solid rgba(148, 163, 184, 0.18);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  overflow: hidden;
+}
+
+.pyide-cinema-vars-head {
+  flex: 0 0 auto;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.pyide-cinema-vars-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pyide-cinema-vars-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+  letter-spacing: 0.02em;
+}
+
+.pyide-cinema-vars-step {
+  font-family: var(--pyide-font-code);
+  font-size: 12px;
+  font-weight: 600;
+  color: #7dd3fc;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.30);
+}
+
+.pyide-cinema-vars-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.pyide-cinema-vars-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981 0%, #38bdf8 55%, #a78bfa 100%);
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pyide-cinema-vars-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.pyide-cinema-step-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-left: 4px solid #38bdf8;
+}
+
+.pyide-cinema-step-card.ev-print,
+.pyide-cinema-step-card.ev-return { border-left-color: #34d399; }
+.pyide-cinema-step-card.ev-file_write,
+.pyide-cinema-step-card.ev-file_read { border-left-color: #fbbf24; }
+.pyide-cinema-step-card.ev-call { border-left-color: #818cf8; }
+.pyide-cinema-step-card.ev-error { border-left-color: #f87171; background: rgba(127, 29, 29, 0.28); }
+
+.pyide-cinema-step-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #94a3b8;
+  margin-bottom: 6px;
+}
+
+.pyide-cinema-step-kind {
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.pyide-cinema-step-desc {
+  font-family: var(--pyide-font-code);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #f1f5f9;
+  word-break: break-word;
+}
+
+.pyide-cinema-step-file {
+  margin-top: 8px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+  font-family: var(--pyide-font-code);
+  font-size: 12px;
+}
+
+.pyide-cinema-section-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.pyide-cinema-stack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pyide-cinema-stack-pill {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+  font-family: var(--pyide-font-code);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pyide-cinema-stack-arrow {
+  color: #475569;
+  font-size: 12px;
+}
+
+.pyide-cinema-var-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.pyide-cinema-var-card {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  transition: border-color 220ms ease, background 220ms ease;
+}
+
+.pyide-cinema-var-card.is-changed {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(14, 116, 144, 0.22);
+  animation: pyide-cinema-var-flash 720ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes pyide-cinema-var-flash {
+  0% {
+    background: rgba(56, 189, 248, 0.38);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.45), 0 8px 24px rgba(56, 189, 248, 0.18);
+    transform: translateY(-2px);
+  }
+  100% {
+    background: rgba(14, 116, 144, 0.22);
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0);
+    transform: translateY(0);
+  }
+}
+
+.pyide-cinema-var-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.pyide-cinema-var-name {
+  font-family: var(--pyide-font-code);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #79c0ff;
+}
+
+.pyide-cinema-var-type {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+  font-family: var(--pyide-font-code);
+  font-size: 11px;
+}
+
+.pyide-cinema-var-val {
+  font-family: var(--pyide-font-code);
+  font-size: 14.5px;
+  line-height: 1.48;
+  color: #f8fafc;
+  word-break: break-word;
+}
+
+.pyide-cinema-var-diff {
+  margin-top: 6px;
+  font-family: var(--pyide-font-code);
+  font-size: 11.5px;
+  color: #fcd34d;
+  word-break: break-word;
+}
+
+.pyide-cinema-var-diff.is-new {
+  color: #6ee7b7;
+}
+
+.pyide-cinema-empty {
+  padding: 14px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px dashed rgba(148, 163, 184, 0.22);
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* Mobile / Narrow Phone Responsive Cinema Layout */
+@media (max-width: 768px) {
+  .pyide-cinema-topbar {
+    flex-wrap: wrap;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
+    gap: 8px;
+  }
+
+  .pyide-cinema-badge {
+    display: none;
+  }
+
+  .pyide-cinema-controls {
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+    justify-content: space-between;
+  }
+
+  .pyide-cinema-controls::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pyide-cinema-btn {
+    height: 32px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
+  .pyide-cinema-btn.is-icon {
+    width: 32px;
+  }
+
+  .pyide-cinema-progress {
+    display: none;
+  }
+
+  .pyide-cinema-count {
+    min-width: auto;
+  }
+
+  .pyide-cinema-stage {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1.35fr) minmax(160px, 0.85fr);
+  }
+
+  .pyide-cinema-code-scroll {
+    padding: 16px 12px 22px 8px;
+  }
+
+  .pyide-cinema-code-inner {
+    padding-right: 36px;
+  }
+
+  .pyide-cinema-line {
+    font-size: 15.5px;
+    line-height: 1.55;
+    gap: 10px;
+    padding: 2px 8px;
+  }
+
+  .pyide-cinema-line.is-active {
+    transform: scale(1.03) translateX(2px);
+    padding: 5px 10px;
+  }
+
+  .pyide-cinema-pill {
+    display: none;
+  }
+
+  .pyide-cinema-console {
+    height: clamp(92px, 16vh, 130px);
+  }
+
+  .pyide-cinema-vars {
+    border-left: 0;
+    border-top: 1px solid rgba(148, 163, 184, 0.22);
+  }
+
+  .pyide-cinema-vars-head {
+    padding: 10px 12px 8px;
+  }
+
+  .pyide-cinema-vars-body {
+    padding: 10px 12px 16px;
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pyide-cinema-flood,
+  .pyide-cinema-overlay,
+  .pyide-cinema-line,
+  .pyide-cinema-ln,
+  .pyide-cinema-progress-fill,
+  .pyide-cinema-vars-bar-fill,
+  .pyide-cinema-var-card {
+    transition: none !important;
+  }
+
+  .pyide-cinema-dot.is-playing,
+  .pyide-cinema-pill,
+  .pyide-cinema-var-card.is-changed {
+    animation: none !important;
+  }
+}
+
+

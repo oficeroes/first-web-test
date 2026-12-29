@@ -551,6 +551,28 @@ export function tokenizePython(code) {
   return `${tokenizePythonCore(normalized)}\n`;
 }
 
+function splitHighlightedHtmlIntoLines(html) {
+  const rawLines = String(html || '').replace(/\n$/, '').split('\n');
+  const openTags = [];
+  const out = [];
+  const tagRe = /<\/?span\b[^>]*>/g;
+  for (const raw of rawLines) {
+    const prefix = openTags.join('');
+    let m;
+    tagRe.lastIndex = 0;
+    while ((m = tagRe.exec(raw)) !== null) {
+      if (m[0].startsWith('</')) {
+        openTags.pop();
+      } else {
+        openTags.push(m[0]);
+      }
+    }
+    const suffix = openTags.slice().reverse().map(() => '</span>').join('');
+    out.push(`${prefix}${raw}${suffix}`);
+  }
+  return out;
+}
+
 // ══════════════════════════════════════════════════════════════════
 // Zero-eval Mini Python Interpreter (Lexer -> AST Parser -> Evaluator)
 // ══════════════════════════════════════════════════════════════════
@@ -4635,6 +4657,7 @@ export function mountPythonIDE(containerEl, context = {}) {
     statusPos: root.querySelector('[data-role="status-pos"]'),
     statusLang: root.querySelector('[data-role="status-lang"]'),
     btnSidebar: root.querySelector('[data-act="toggle-sidebar"]'),
+    btnRun: root.querySelector('[data-act="run"]'),
     btnAnim: root.querySelector('[data-act="toggle-anim"]'),
     btnConsole: root.querySelector('.pyide-toolbar [data-act="toggle-console"]'),
   };
@@ -5394,6 +5417,13 @@ export function mountPythonIDE(containerEl, context = {}) {
     }
     entry.system = notes.join(' · ');
     renderConsole();
+    if (cinemaRefs) {
+      const cStatus = isEnd
+        ? (errText ? `运行出错 · ${d.elapsedMs} ms` : `演示完成 · ${d.elapsedMs} ms`)
+        : `逐行演示中 · ${Math.min(targetIndex + 1, d.trace.length)}/${d.trace.length}`;
+      const cKind = errText ? 'err' : (isEnd ? 'ok' : '');
+      syncCinemaConsole(accOut, errText, entry.system, cStatus, cKind);
+    }
   }
 
   function renderDemoBar() {
@@ -5495,6 +5525,467 @@ export function mountPythonIDE(containerEl, context = {}) {
     `;
   }
 
+  // ── Fullscreen Deep-Dark Cinema Execution Stage ─────────────────
+  let cinemaFloodEl = null;
+  let cinemaOverlayEl = null;
+  let cinemaRefs = null;
+  let cinemaLineEls = [];
+  let cinemaActiveLineEl = null;
+  let cinemaActivePillEl = null;
+  let cinemaOpenTimer = null;
+  let cinemaStartTimer = null;
+  let cinemaCloseTimer = null;
+  let cinemaOpen = false;
+  let cinemaKeyBound = false;
+
+  const prefersReducedMotion = () =>
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function clearCinemaTimers() {
+    if (cinemaOpenTimer !== null) { clearTimeout(cinemaOpenTimer); cinemaOpenTimer = null; }
+    if (cinemaStartTimer !== null) { clearTimeout(cinemaStartTimer); cinemaStartTimer = null; }
+    if (cinemaCloseTimer !== null) { clearTimeout(cinemaCloseTimer); cinemaCloseTimer = null; }
+  }
+
+  function getRunButtonRect() {
+    if (refs.btnRun && refs.btnRun.isConnected) {
+      const r = refs.btnRun.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return r;
+    }
+    const cx = Math.max(0, window.innerWidth / 2 - 44);
+    const cy = Math.max(0, window.innerHeight / 2 - 16);
+    return { left: cx, top: cy, width: 88, height: 32 };
+  }
+
+  function handleCinemaKeydown(e) {
+    if (!cinemaOpen || destroyed) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      exitDemoMode();
+    } else if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.target && (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (state.demo.finished) replayDemo();
+      else toggleDemoPlayPause();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      e.stopPropagation();
+      stepDemo(1);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      e.stopPropagation();
+      stepDemo(-1);
+    }
+  }
+
+  function handleCinemaClick(e) {
+    const demoBtn = e.target.closest('[data-demo]');
+    if (demoBtn) {
+      const act = demoBtn.dataset.demo;
+      if (act === 'playpause') toggleDemoPlayPause();
+      else if (act === 'prev') stepDemo(-1);
+      else if (act === 'next') stepDemo(1);
+      else if (act === 'replay') replayDemo();
+      else if (act === 'exit') exitDemoMode();
+      return;
+    }
+    const speedBtn = e.target.closest('[data-speed]');
+    if (speedBtn) {
+      setDemoSpeed(Number(speedBtn.dataset.speed));
+    }
+  }
+
+  function ensureCinemaDom() {
+    if (cinemaFloodEl && cinemaOverlayEl) return;
+    if (!cinemaFloodEl) {
+      cinemaFloodEl = document.createElement('div');
+      cinemaFloodEl.className = 'pyide-cinema-flood';
+      cinemaFloodEl.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(cinemaFloodEl);
+    }
+    if (!cinemaOverlayEl) {
+      cinemaOverlayEl = document.createElement('div');
+      cinemaOverlayEl.className = 'pyide-cinema-overlay';
+      cinemaOverlayEl.setAttribute('role', 'dialog');
+      cinemaOverlayEl.setAttribute('aria-modal', 'true');
+      cinemaOverlayEl.setAttribute('aria-label', 'Python 逐行运行演示');
+      cinemaOverlayEl.innerHTML = `
+        <header class="pyide-cinema-topbar">
+          <div class="pyide-cinema-brand">
+            ${icons.python}
+            <span class="pyide-cinema-file" data-c="file">script.py</span>
+            <span class="pyide-cinema-badge">
+              <span class="pyide-cinema-dot" data-c="dot"></span>
+              <span>逐行动画演示</span>
+            </span>
+          </div>
+          <div class="pyide-cinema-controls">
+            <button type="button" class="pyide-cinema-btn is-primary" data-demo="playpause" title="暂停或继续 (Space)">${icons.pause}<span>暂停</span></button>
+            <button type="button" class="pyide-cinema-btn is-icon" data-demo="prev" title="上一步 (←)" aria-label="上一步">${icons.stepBack}</button>
+            <button type="button" class="pyide-cinema-btn is-icon" data-demo="next" title="下一步 (→)" aria-label="下一步">${icons.stepFwd}</button>
+            <button type="button" class="pyide-cinema-btn is-icon" data-demo="replay" title="从头重播" aria-label="从头重播">${icons.refresh}</button>
+            <div class="pyide-cinema-speeds" role="group" aria-label="播放速度">
+              <button type="button" class="pyide-cinema-speed" data-speed="1100">0.5×</button>
+              <button type="button" class="pyide-cinema-speed is-active" data-speed="650">1×</button>
+              <button type="button" class="pyide-cinema-speed" data-speed="300">2×</button>
+            </div>
+            <div class="pyide-cinema-progress-wrap">
+              <div class="pyide-cinema-progress"><div class="pyide-cinema-progress-fill" data-c="progress"></div></div>
+              <span class="pyide-cinema-count" data-c="count">0 / 0</span>
+            </div>
+            <button type="button" class="pyide-cinema-btn is-exit" data-demo="exit" title="退出全屏演示 (Esc)">退出聚焦</button>
+          </div>
+        </header>
+
+        <div class="pyide-cinema-stage">
+          <div class="pyide-cinema-left">
+            <div class="pyide-cinema-code-scroll" data-c="code-scroll">
+              <div class="pyide-cinema-code-inner" data-c="code-inner"></div>
+            </div>
+            <section class="pyide-cinema-console" aria-label="运行输出">
+              <div class="pyide-cinema-console-head">
+                <span>运行输出</span>
+                <span class="pyide-cinema-console-status" data-c="console-status">准备就绪</span>
+              </div>
+              <div class="pyide-cinema-console-body" data-c="console-body">
+                <div class="pyide-cinema-console-empty">等待输出...</div>
+              </div>
+            </section>
+          </div>
+
+          <aside class="pyide-cinema-vars" aria-label="变量状态">
+            <div class="pyide-cinema-vars-head">
+              <div class="pyide-cinema-vars-title-row">
+                <span class="pyide-cinema-vars-title">变量状态</span>
+                <span class="pyide-cinema-vars-step" data-c="vars-step">步骤 0 / 0</span>
+              </div>
+              <div class="pyide-cinema-vars-bar"><div class="pyide-cinema-vars-bar-fill" data-c="vars-bar"></div></div>
+            </div>
+            <div class="pyide-cinema-vars-body" data-c="vars-body"></div>
+          </aside>
+        </div>
+      `;
+      cinemaOverlayEl.addEventListener('click', handleCinemaClick);
+      document.body.appendChild(cinemaOverlayEl);
+
+      cinemaRefs = {
+        file: cinemaOverlayEl.querySelector('[data-c="file"]'),
+        dot: cinemaOverlayEl.querySelector('[data-c="dot"]'),
+        playPause: cinemaOverlayEl.querySelector('[data-demo="playpause"]'),
+        prev: cinemaOverlayEl.querySelector('[data-demo="prev"]'),
+        next: cinemaOverlayEl.querySelector('[data-demo="next"]'),
+        progress: cinemaOverlayEl.querySelector('[data-c="progress"]'),
+        count: cinemaOverlayEl.querySelector('[data-c="count"]'),
+        codeScroll: cinemaOverlayEl.querySelector('[data-c="code-scroll"]'),
+        codeInner: cinemaOverlayEl.querySelector('[data-c="code-inner"]'),
+        consoleStatus: cinemaOverlayEl.querySelector('[data-c="console-status"]'),
+        consoleBody: cinemaOverlayEl.querySelector('[data-c="console-body"]'),
+        varsStep: cinemaOverlayEl.querySelector('[data-c="vars-step"]'),
+        varsBar: cinemaOverlayEl.querySelector('[data-c="vars-bar"]'),
+        varsBody: cinemaOverlayEl.querySelector('[data-c="vars-body"]'),
+      };
+    }
+    if (!cinemaKeyBound) {
+      window.addEventListener('keydown', handleCinemaKeydown, true);
+      cinemaKeyBound = true;
+    }
+  }
+
+  function renderCinemaCode(source, title) {
+    if (!cinemaRefs) return;
+    cinemaRefs.file.textContent = title || 'script.py';
+    const highlighted = tokenizePython(source);
+    const htmlLines = splitHighlightedHtmlIntoLines(highlighted);
+    const frag = document.createDocumentFragment();
+    cinemaLineEls = [];
+    cinemaActiveLineEl = null;
+    if (cinemaActivePillEl) {
+      cinemaActivePillEl.remove();
+      cinemaActivePillEl = null;
+    }
+    for (let i = 0; i < htmlLines.length; i++) {
+      const lineNum = i + 1;
+      const row = document.createElement('div');
+      row.className = 'pyide-cinema-line';
+      row.dataset.line = String(lineNum);
+      row.innerHTML = `<span class="pyide-cinema-ln">${lineNum}</span><span class="pyide-cinema-code-text">${htmlLines[i] || ' '}</span>`;
+      frag.appendChild(row);
+      cinemaLineEls.push(row);
+    }
+    cinemaRefs.codeInner.innerHTML = '';
+    cinemaRefs.codeInner.appendChild(frag);
+    cinemaRefs.codeScroll.scrollTop = 0;
+    cinemaRefs.codeScroll.scrollLeft = 0;
+  }
+
+  function syncCinemaBar() {
+    if (!cinemaRefs) return;
+    const d = state.demo;
+    const total = d.trace.length;
+    const cur = total > 0 ? Math.max(0, d.index + 1) : 0;
+    const pct = total > 0 ? Math.min(100, Math.round((cur / total) * 100)) : 0;
+
+    cinemaRefs.count.textContent = `${cur} / ${total}`;
+    cinemaRefs.progress.style.width = `${pct}%`;
+    cinemaRefs.dot.classList.toggle('is-playing', d.playing);
+    cinemaRefs.dot.classList.toggle('is-error', d.execEvent === 'error');
+
+    if (d.finished) {
+      cinemaRefs.playPause.innerHTML = `${icons.refresh}<span>重播</span>`;
+      cinemaRefs.playPause.dataset.demo = 'replay';
+    } else if (d.playing) {
+      cinemaRefs.playPause.innerHTML = `${icons.pause}<span>暂停</span>`;
+      cinemaRefs.playPause.dataset.demo = 'playpause';
+    } else {
+      cinemaRefs.playPause.innerHTML = `${icons.play}<span>继续</span>`;
+      cinemaRefs.playPause.dataset.demo = 'playpause';
+    }
+    cinemaRefs.prev.disabled = d.index <= 0;
+    cinemaRefs.next.disabled = d.index >= total - 1;
+    cinemaOverlayEl.querySelectorAll('.pyide-cinema-speed').forEach((btn) => {
+      btn.classList.toggle('is-active', Number(btn.dataset.speed) === d.speedMs);
+    });
+  }
+
+  function syncCinemaConsole(accOut, errText, sysNote, statusText, statusKind) {
+    if (!cinemaRefs) return;
+    cinemaRefs.consoleStatus.textContent = statusText;
+    cinemaRefs.consoleStatus.className = `pyide-cinema-console-status${statusKind === 'ok' ? ' is-ok' : statusKind === 'err' ? ' is-err' : ''}`;
+    let html = '';
+    if (accOut) html += `<pre class="pyide-cinema-out">${escapeHtml(accOut)}</pre>`;
+    if (errText) html += `<pre class="pyide-cinema-err">${escapeHtml(errText)}</pre>`;
+    if (sysNote) html += `<div class="pyide-cinema-sys">${escapeHtml(sysNote)}</div>`;
+    if (!html) {
+      html = `<div class="pyide-cinema-console-empty">${state.demo.finished ? '（程序已正常结束，无标准输出）' : '等待输出...'}</div>`;
+    }
+    cinemaRefs.consoleBody.innerHTML = html;
+    cinemaRefs.consoleBody.scrollTop = cinemaRefs.consoleBody.scrollHeight;
+  }
+
+  function renderCinemaVars(step) {
+    if (!cinemaRefs) return;
+    const d = state.demo;
+    const total = d.trace.length;
+    const cur = total > 0 ? Math.max(0, d.index + 1) : 0;
+    const pct = total > 0 ? Math.min(100, Math.round((cur / total) * 100)) : 0;
+    cinemaRefs.varsStep.textContent = total > 0 ? `步骤 ${cur} / ${total}` : '无执行步骤';
+    cinemaRefs.varsBar.style.width = `${pct}%`;
+
+    if (!step) {
+      cinemaRefs.varsBody.innerHTML = `<div class="pyide-cinema-empty">当前脚本没有可播放的执行步骤。</div>`;
+      return;
+    }
+
+    const meta = DEMO_EVENT_META[step.event] || DEMO_EVENT_META.exec;
+    const evCls = `ev-${step.event || 'exec'}`;
+    const changedMap = new Map((step.changedVars || []).map((c) => [c.name, c]));
+
+    const stackHtml = (step.callStack || ['<module>'])
+      .map((fnName) => `<span class="pyide-cinema-stack-pill">${escapeHtml(fnName)}</span>`)
+      .join('<span class="pyide-cinema-stack-arrow">→</span>');
+
+    const varsList = step.vars || [];
+    const varsHtml = varsList.length === 0
+      ? `<div class="pyide-cinema-empty">当前作用域暂无用户变量</div>`
+      : varsList.map((v) => {
+        const ch = changedMap.get(v.name);
+        const cls = ch ? 'pyide-cinema-var-card is-changed' : 'pyide-cinema-var-card';
+        const diffHtml = ch
+          ? (ch.isNew
+            ? `<div class="pyide-cinema-var-diff is-new">✦ 新增变量</div>`
+            : `<div class="pyide-cinema-var-diff">${escapeHtml(ch.prevValue ?? '—')} → ${escapeHtml(v.value)}</div>`)
+          : '';
+        return `<div class="${cls}">
+          <div class="pyide-cinema-var-top">
+            <span class="pyide-cinema-var-name">${escapeHtml(v.name)}</span>
+            <span class="pyide-cinema-var-type">${escapeHtml(v.type)}</span>
+          </div>
+          <div class="pyide-cinema-var-val">${escapeHtml(v.value)}</div>
+          ${diffHtml}
+        </div>`;
+      }).join('');
+
+    const fileBadge = step.fileEvent
+      ? `<div class="pyide-cinema-step-file">📄 ${escapeHtml(step.fileEvent.path)}</div>`
+      : '';
+
+    cinemaRefs.varsBody.innerHTML = `
+      <div class="pyide-cinema-step-card ${evCls}">
+        <div class="pyide-cinema-step-meta">
+          <span class="pyide-cinema-step-kind">${escapeHtml(meta.label)}</span>
+          <span>第 ${step.line} 行</span>
+        </div>
+        <div class="pyide-cinema-step-desc">${escapeHtml(step.label || '执行中')}</div>
+        ${fileBadge}
+      </div>
+      <div class="pyide-cinema-section-label">调用栈</div>
+      <div class="pyide-cinema-stack">${stackHtml}</div>
+      <div class="pyide-cinema-section-label">当前变量 (${varsList.length})</div>
+      <div class="pyide-cinema-var-list">${varsHtml}</div>
+    `;
+  }
+
+  function updateCinemaActiveLine(step) {
+    if (!cinemaRefs || cinemaLineEls.length === 0) return;
+    const d = state.demo;
+    if (cinemaActiveLineEl) {
+      cinemaActiveLineEl.className = 'pyide-cinema-line';
+      cinemaActiveLineEl = null;
+    }
+    if (cinemaActivePillEl) {
+      cinemaActivePillEl.remove();
+      cinemaActivePillEl = null;
+    }
+    for (let i = 0; i < cinemaLineEls.length; i++) {
+      cinemaLineEls[i].classList.toggle('is-visited', d.visitedLines.has(i + 1));
+    }
+    if (!step) return;
+    const row = cinemaLineEls[step.line - 1];
+    if (!row) return;
+    const evCls = `ev-${step.event || 'exec'}`;
+    row.className = `pyide-cinema-line is-active ${evCls}`;
+    cinemaActiveLineEl = row;
+
+    const pillText = formatInlinePill(step);
+    if (pillText) {
+      const pill = document.createElement('span');
+      pill.className = 'pyide-cinema-pill';
+      pill.textContent = pillText;
+      pill.title = pillText;
+      row.appendChild(pill);
+      cinemaActivePillEl = pill;
+    }
+    try {
+      row.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center', inline: 'nearest' });
+    } catch {
+      /* fallback no-op */
+    }
+  }
+
+  function openCinemaStage(onReady) {
+    ensureCinemaDom();
+    clearCinemaTimers();
+    const alreadyOpen = cinemaOpen;
+    cinemaOpen = true;
+
+    if (alreadyOpen || prefersReducedMotion()) {
+      cinemaFloodEl.style.opacity = '0';
+      cinemaOverlayEl.classList.add('is-open');
+      if (typeof onReady === 'function') onReady();
+      return;
+    }
+
+    const r = getRunButtonRect();
+    cinemaFloodEl.style.display = 'block';
+    cinemaFloodEl.classList.add('is-instant');
+    cinemaFloodEl.classList.remove('is-expanded');
+    cinemaFloodEl.style.left = `${r.left}px`;
+    cinemaFloodEl.style.top = `${r.top}px`;
+    cinemaFloodEl.style.width = `${r.width}px`;
+    cinemaFloodEl.style.height = `${r.height}px`;
+    cinemaFloodEl.style.borderRadius = '6px';
+    cinemaFloodEl.style.opacity = '1';
+    void cinemaFloodEl.offsetWidth;
+    cinemaFloodEl.classList.remove('is-instant');
+
+    // Expand green bordered block directly across the entire viewport while darkening to deep black
+    requestAnimationFrame(() => {
+      if (destroyed || !cinemaOpen) return;
+      cinemaFloodEl.classList.add('is-expanded');
+      cinemaFloodEl.style.left = '0px';
+      cinemaFloodEl.style.top = '0px';
+      cinemaFloodEl.style.width = '100vw';
+      cinemaFloodEl.style.height = '100dvh';
+      cinemaFloodEl.style.borderRadius = '0px';
+    });
+
+    cinemaOpenTimer = setTimeout(() => {
+      cinemaOpenTimer = null;
+      if (destroyed || !cinemaOpen) return;
+      cinemaOverlayEl.classList.add('is-open');
+    }, 240);
+
+    cinemaStartTimer = setTimeout(() => {
+      cinemaStartTimer = null;
+      if (destroyed || !cinemaOpen) return;
+      cinemaFloodEl.style.display = 'none';
+      if (typeof onReady === 'function') onReady();
+    }, 480);
+  }
+
+  function closeCinemaStage({ instant = false } = {}) {
+    clearCinemaTimers();
+    cinemaOpen = false;
+    if (!cinemaOverlayEl || !cinemaFloodEl) return;
+
+    cinemaOverlayEl.classList.remove('is-open');
+
+    if (instant || prefersReducedMotion()) {
+      cinemaFloodEl.classList.add('is-instant');
+      cinemaFloodEl.style.opacity = '0';
+      cinemaFloodEl.style.display = 'none';
+      cinemaFloodEl.classList.remove('is-expanded');
+      return;
+    }
+
+    const r = getRunButtonRect();
+    cinemaFloodEl.style.display = 'block';
+    cinemaFloodEl.classList.add('is-instant');
+    cinemaFloodEl.classList.add('is-expanded');
+    cinemaFloodEl.style.left = '0px';
+    cinemaFloodEl.style.top = '0px';
+    cinemaFloodEl.style.width = '100vw';
+    cinemaFloodEl.style.height = '100dvh';
+    cinemaFloodEl.style.borderRadius = '0px';
+    cinemaFloodEl.style.opacity = '1';
+    void cinemaFloodEl.offsetWidth;
+    cinemaFloodEl.classList.remove('is-instant');
+
+    requestAnimationFrame(() => {
+      if (destroyed || cinemaOpen) return;
+      cinemaFloodEl.classList.remove('is-expanded');
+      cinemaFloodEl.style.left = `${r.left}px`;
+      cinemaFloodEl.style.top = `${r.top}px`;
+      cinemaFloodEl.style.width = `${r.width}px`;
+      cinemaFloodEl.style.height = `${r.height}px`;
+      cinemaFloodEl.style.borderRadius = '6px';
+      cinemaFloodEl.style.opacity = '0';
+    });
+
+    cinemaCloseTimer = setTimeout(() => {
+      cinemaCloseTimer = null;
+      if (destroyed || cinemaOpen) return;
+      cinemaFloodEl.style.display = 'none';
+      cinemaFloodEl.style.opacity = '0';
+    }, 520);
+  }
+
+  function destroyCinemaDom() {
+    clearCinemaTimers();
+    cinemaOpen = false;
+    if (cinemaKeyBound) {
+      window.removeEventListener('keydown', handleCinemaKeydown, true);
+      cinemaKeyBound = false;
+    }
+    if (cinemaOverlayEl) {
+      cinemaOverlayEl.removeEventListener('click', handleCinemaClick);
+      cinemaOverlayEl.remove();
+      cinemaOverlayEl = null;
+    }
+    if (cinemaFloodEl) {
+      cinemaFloodEl.remove();
+      cinemaFloodEl = null;
+    }
+    cinemaRefs = null;
+    cinemaLineEls = [];
+    cinemaActiveLineEl = null;
+    cinemaActivePillEl = null;
+  }
+
   function applyDemoStep(idx, { animatePill = true, forward = true } = {}) {
     const d = state.demo;
     if (!d.active || d.trace.length === 0) return;
@@ -5533,22 +6024,35 @@ export function mountPythonIDE(containerEl, context = {}) {
     renderVarsPanel(step);
     renderDemoBar();
 
+    updateCinemaActiveLine(step);
+    renderCinemaVars(step);
+
     if (clamped >= d.trace.length - 1) {
       d.playing = false;
       d.finished = true;
       clearDemoTimer();
       const hasErr = Boolean(d.result?.stderr);
-      refs.consoleMeta.textContent = hasErr
-        ? `运行出错 · ${d.elapsedMs} ms`
-        : `演示完成 · ${d.elapsedMs} ms`;
+      const statusMsg = hasErr ? `运行出错 · ${d.elapsedMs} ms` : `演示完成 · ${d.elapsedMs} ms`;
+      refs.consoleMeta.textContent = statusMsg;
       refs.consoleMeta.className = `pyide-console-meta ${hasErr ? 'is-err' : 'is-ok'}`;
       state.statusKind = hasErr ? 'err' : 'ok';
       state.statusText = hasErr ? '运行出错' : '演示完成';
       updateStatusBar();
       renderDemoBar();
+      syncCinemaBar();
+      if (cinemaRefs) {
+        cinemaRefs.consoleStatus.textContent = statusMsg;
+        cinemaRefs.consoleStatus.className = `pyide-cinema-console-status ${hasErr ? 'is-err' : 'is-ok'}`;
+      }
     } else {
-      refs.consoleMeta.textContent = `逐行演示中 · ${clamped + 1}/${d.trace.length}`;
+      const statusMsg = `逐行演示中 · ${clamped + 1}/${d.trace.length}`;
+      refs.consoleMeta.textContent = statusMsg;
       refs.consoleMeta.className = 'pyide-console-meta';
+      syncCinemaBar();
+      if (cinemaRefs) {
+        cinemaRefs.consoleStatus.textContent = statusMsg;
+        cinemaRefs.consoleStatus.className = 'pyide-cinema-console-status';
+      }
     }
   }
 
@@ -5569,15 +6073,6 @@ export function mountPythonIDE(containerEl, context = {}) {
   function startAnimatedRun(tab) {
     clearDemoTimer();
     const d = state.demo;
-    if (!d.active) {
-      d.prevSidebarOpen = state.sidebarOpen;
-    }
-    if (state.sidebarOpen) {
-      setSidebarOpen(false);
-    }
-    setConsoleOpen(true);
-    setPresentationMode?.(true);
-
     const scriptDir = tab.path ? dirname(tab.path) : '/文档/Python项目';
     const realVfs = { getNode, readFile, writeFile, listDir, deleteNode };
     const stagedVfs = createStagedVfsOverlay(realVfs);
@@ -5600,6 +6095,7 @@ export function mountPythonIDE(containerEl, context = {}) {
     d.elapsedMs = result.elapsedMs;
     d.tabId = tab.id;
 
+    setConsoleOpen(true);
     state.statusKind = 'running';
     state.statusText = '逐行演示中...';
     updateStatusBar();
@@ -5616,20 +6112,24 @@ export function mountPythonIDE(containerEl, context = {}) {
     });
     d.consoleEntryIdx = state.outputs.length - 1;
 
-    renderDemoBar();
-    renderVarsPanel(null);
-    refreshEditorMetrics();
+    ensureCinemaDom();
+    renderCinemaCode(tab.content, tab.title);
+    renderCinemaVars(null);
+    syncCinemaConsole('', '', '', '准备就绪', 'running');
+    syncCinemaBar();
 
-    if (d.trace.length === 0) {
-      d.playing = false;
-      d.finished = true;
-      syncDemoConsoleToStep(0);
-      renderDemoBar();
-      return result;
-    }
-
-    applyDemoStep(0, { animatePill: true, forward: true });
-    scheduleNextDemoTick();
+    openCinemaStage(() => {
+      if (destroyed || !d.active) return;
+      if (d.trace.length === 0) {
+        d.playing = false;
+        d.finished = true;
+        syncDemoConsoleToStep(0);
+        syncCinemaBar();
+        return;
+      }
+      applyDemoStep(0, { animatePill: true, forward: true });
+      scheduleNextDemoTick();
+    });
     return result;
   }
 
@@ -5649,6 +6149,7 @@ export function mountPythonIDE(containerEl, context = {}) {
       updateStatusBar();
     }
     renderDemoBar();
+    syncCinemaBar();
   }
 
   function stepDemo(delta) {
@@ -5671,6 +6172,7 @@ export function mountPythonIDE(containerEl, context = {}) {
     if (!allowed.has(ms)) return;
     state.demo.speedMs = ms;
     renderDemoBar();
+    syncCinemaBar();
     if (state.demo.active && state.demo.playing && !state.demo.finished) {
       scheduleNextDemoTick();
     }
@@ -5683,11 +6185,11 @@ export function mountPythonIDE(containerEl, context = {}) {
     startAnimatedRun(tab);
   }
 
-  function exitDemoMode({ restorePresentation = true } = {}) {
+  function exitDemoMode({ restorePresentation = true, instant = false } = {}) {
     clearDemoTimer();
     const d = state.demo;
     const wasActive = d.active;
-    if (!wasActive) return;
+    if (!wasActive && !cinemaOpen) return;
 
     const wasFinished = d.finished;
     const shown = Math.max(0, d.index + 1);
@@ -5709,6 +6211,8 @@ export function mountPythonIDE(containerEl, context = {}) {
     refs.editorWrap.classList.remove('is-demo-active');
     root.classList.remove('is-demo-mode');
 
+    closeCinemaStage({ instant });
+
     if (refs.consoleMeta.textContent.startsWith('逐行演示中')) {
       if (wasFinished || (total > 0 && shown >= total)) {
         refs.consoleMeta.textContent = hasErr ? `运行出错 · ${elapsed} ms` : `执行完成 · ${elapsed} ms`;
@@ -5719,9 +6223,6 @@ export function mountPythonIDE(containerEl, context = {}) {
       }
     }
 
-    if (!isCompactLayout() && d.prevSidebarOpen) {
-      setSidebarOpen(true);
-    }
     updateGutterAndActiveLine();
     if (state.statusKind === 'running' || state.statusText === '已暂停' || state.statusText === '单步调试') {
       state.statusKind = 'ready';
@@ -6299,8 +6800,9 @@ export function mountPythonIDE(containerEl, context = {}) {
     cancelPendingFocus();
     clearDemoTimer();
     if (state.demo.active) {
-      exitDemoMode({ restorePresentation: true });
+      exitDemoMode({ restorePresentation: true, instant: true });
     }
+    destroyCinemaDom();
     endSplitterDrag();
     closeModal(false);
     if (resizeObserver) {
